@@ -38,13 +38,10 @@ def build_email_settings(env_config: Any, *, production: bool = False) -> dict[s
     In production, non-transactional backends (console/locmem/dummy/filebased)
     are disallowed and `EMAIL_HOST` + `DEFAULT_FROM_EMAIL` are mandatory.
     """
-    email_backend = str(
-        env_config(
-            'DJANGO_EMAIL_BACKEND',
-            default='django.core.mail.backends.smtp.EmailBackend',
-        )
-        or ''
+    raw_backend = str(
+        env_config('DJANGO_EMAIL_BACKEND', default='') or env_config('EMAIL_BACKEND', default='') or ''
     ).strip()
+    email_backend = raw_backend or 'django.core.mail.backends.smtp.EmailBackend'
     email_host = str(env_config('EMAIL_HOST', default='') or '').strip()
     email_port = int(env_config('EMAIL_PORT', default=587, cast=int))
     email_host_user = str(env_config('EMAIL_HOST_USER', default='') or '').strip()

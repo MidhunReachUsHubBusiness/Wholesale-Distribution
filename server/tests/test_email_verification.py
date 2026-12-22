@@ -4,6 +4,7 @@ resend verification rate limiting, expiration, and failure rollback.
 """
 
 from datetime import timedelta
+from io import StringIO
 import logging
 import smtplib
 from unittest.mock import MagicMock, patch
@@ -11,6 +12,8 @@ from unittest.mock import MagicMock, patch
 from django.core import mail
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from rest_framework import status
@@ -96,6 +99,33 @@ class EmailConfigurationTests(SimpleTestCase):
                 ),
                 production=False,
             )
+
+    @override_settings(
+        EMAIL_HOST='smtp.gmail.com',
+        EMAIL_PORT=587,
+        EMAIL_HOST_USER='sender@example.test',
+        EMAIL_HOST_PASSWORD='secret-app-password',
+        EMAIL_USE_TLS=True,
+        DEFAULT_FROM_EMAIL='Vantix Wholesale OS <sender@example.test>',
+    )
+    def test_send_test_email_command_validates_sends_and_never_prints_password(self) -> None:
+        out = StringIO()
+        call_command('send_test_email', 'target@example.test', stdout=out)
+        output_text = out.getvalue()
+        self.assertIn('Provider accepted diagnostic message for target@example.test', output_text)
+        self.assertNotIn('secret-app-password', output_text)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['target@example.test'])
+
+        with self.assertRaises(CommandError):
+            call_command('send_test_email', 'not-an-email', stdout=StringIO())
+
+        with override_settings(EMAIL_BACKEND='django.core.mail.backends.smtp.EmailBackend'):
+            with patch('smtplib.SMTP', side_effect=smtplib.SMTPAuthenticationError(535, b'Bad creds')):
+                with self.assertRaises(CommandError) as ctx:
+                    call_command('send_test_email', 'target@example.test', stdout=StringIO())
+                self.assertIn('EMAIL_DELIVERY_FAILED', str(ctx.exception))
+                self.assertNotIn('secret-app-password', str(ctx.exception))
 
 
 class RegistrationEmailDeliveryDatabaseTests(APITestCase):
