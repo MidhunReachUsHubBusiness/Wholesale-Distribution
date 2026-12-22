@@ -475,3 +475,42 @@ All Phase 5 records are strictly tenant-scoped. Delivery operations extend exist
 1. **Transactional Outbox & Celery Workers**: Operational commits (`sales_order.confirmed`, `grn.posted`, `dispatch.dispatched`, `delivery.completed`, `inventory.low_stock`) must write `DomainEvent` records inside the DB transaction (`django.db.transaction.on_commit`) and hand off execution to Celery workers with durable unique constraints on `(tenant_id, idempotency_key)` and recursion depth/cycle guards.
 2. **Real Messaging Providers & Webhooks**: WhatsApp Cloud API, SMTP/SES Email, and DLT SMS credentials must be encrypted server-side (never stored in browser state). Inbound webhook callbacks must update `CommunicationLog.deliveryStatus` (`queued -> sent -> delivered | failed`) and recipient STOP/opt-out states.
 3. **POD Media Storage**: `DeliveryProofAttachment` references (`fileName`, `mimeType`, `mockStorageRef`) must map to short-lived pre-signed object storage URLs (S3/GCS) with tenant prefix isolation rather than public blobs.
+
+---
+
+## 21. Intelligence, Analytics & Advanced Super Admin Endpoints (Phase 6)
+
+All tenant analytics endpoints are strictly tenant-scoped (`/tenants/{tenant_id}/analytics/*`), enforce both module-level `analytics.*` permissions and per-dataset domain permissions (`sales.view`, `purchases.view`, `inventory.view`, `logistics.view`, `finance.view`), and return fixed-precision `DecimalString` financial totals derived from posted Phase 4 journals (`JournalEntry.status === 'posted'`) and perpetual WAC inventory rather than editable summary totals.
+
+### Tenant Analytics & Forecasting (`analyticsService`)
+| Method | Endpoint | Permission | Request / Query | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/analytics/executive/` | `analytics.view_executive` | Query: `dateFrom`, `dateTo` | `ExecutiveAnalyticsOverview` (GL revenue/margin/balances, booked SO/PO totals, delivery & automation rates, top rule-based insights) |
+| `GET` | `/tenants/{tenant_id}/analytics/operations/` | `analytics.view_executive` | Query: `dateFrom`, `dateTo` | `OperationsAnalyticsBundle` (`sales`, `purchasing`, `inventory`, `warehousePerformance`, `customers`, `suppliers`, `financial`, `profitability`) |
+| `GET` | `/tenants/{tenant_id}/analytics/forecasting/` | `analytics.view_forecasting` | Query: `asOfDate`, `lookbackDays`, `targetCoverDays` | `DemandInventoryForecastReport` (deterministic run-rate & reorder recommendations) |
+| `GET` | `/tenants/{tenant_id}/analytics/reports/catalog/` | `analytics.build_reports \| export_reports` | `—` | `CustomReportCatalog` (`maxExportRows: 1000`, `datasets[]` filtered by caller's dataset RBAC permissions) |
+| `POST` | `/tenants/{tenant_id}/analytics/reports/run/` | `analytics.build_reports` + dataset `requiredPermission` | `CustomReportRunRequest` (`dataset`, allowlisted `columns[]`, filters) | `CustomReportRunResponse` (`400 INVALID_REPORT_FIELD` on unallowlisted fields; `403 DATASET_PERMISSION_DENIED`) |
+| `POST` | `/tenants/{tenant_id}/analytics/reports/export/` | `analytics.export_reports` + dataset `requiredPermission` | `ExportReportPayload` (`csv \| json` + `CustomReportRunRequest`) | `{ audit: ExportAuditRecord, filename, mimeType, rowCount, truncatedToLimit, content }` |
+| `GET` | `/tenants/{tenant_id}/analytics/exports/` | `analytics.export_reports` | `—` | `ExportAuditRecord[]` |
+| `GET` / `POST` | `/tenants/{tenant_id}/analytics/scheduled-reports/` | `analytics.export_reports` + dataset `requiredPermission` | `CreateScheduledReportPayload` (`frequency`, `scheduleTime`, `timezone`, allowlisted columns) | `ScheduledReportDefinition` / list |
+| `POST` | `/tenants/{tenant_id}/analytics/scheduled-reports/{id}/{action}/` | `analytics.export_reports` | `action` in `toggle \| run-now` | `{ schedule, exportAudit? }` (`run-now` manually triggers mock export audit creation) |
+| `GET` | `/tenants/{tenant_id}/analytics/insights/` | `analytics.view_insights \| view_executive` | Query: `dateFrom`, `dateTo` | `BusinessInsightItem[]` (`isMockRuleInsight: true`, explicit `ruleBasis` &amp; `supportingMetrics[]`) |
+
+### Super Admin Platform Governance (`superAdminService`)
+All `/platform/*` routes require `user.isPlatformAdmin === true` (`403 SUPER_ADMIN_REQUIRED` otherwise) and write immutable audit entries to `PlatformAuditLogEntry` on mutations.
+
+| Method | Endpoint | Request / Query | Response & Privacy Boundary |
+| :--- | :--- | :--- | :--- |
+| `GET` / `PATCH` | `/platform/plans/` & `/platform/plans/{plan_id}/` | `Partial<SubscriptionPlanOverview>` (`monthlyPriceLabel`, limits, `enabledFeatures[]`, `isActive`) | `SubscriptionPlanOverview` / list (`isMockBilling: true`) |
+| `GET` / `PATCH` | `/platform/subscriptions/tenants/` & `/{tenant_id}/` | `Partial<TenantSubscriptionRecord>` (`planName`, `billingStatus`, `billingCycle`) | `TenantSubscriptionRecord` (`isMockBilling: true`, syncs tenant `planName`) |
+| `GET` | `/platform/usage/` | `—` | `PlatformTenantUsageRow[]` (**Zero PII / Zero financial values**: aggregate counts & timestamps only) |
+| `GET` / `PATCH` | `/platform/integrations/` & `/{integration_key}/` | `{ status: 'mock_active' \| 'not_connected' \| 'maintenance' }` | `PlatformIntegrationItem` (`isMockIntegration: true`) |
+| `GET` | `/platform/audit-logs/` | Query: `search`, `status` | `PlatformAuditLogEntry[]` |
+
+### Production Backend Requirements Deferred Beyond Phase 6 Mock APIs
+1. **Materialized OLAP / Indexed SQL Aggregations**: Compute financial, sales, purchasing, and warehouse KPIs server-side in PostgreSQL views/read replicas scoped by `tenant_id`, using exact `Decimal` columns instead of in-browser array scans.
+2. **ML Demand Forecasting vs Deterministic Run-Rate**: Phase 6 ships ONLY deterministic run-rate math (`observedOutwardUnits / lookbackDays`, floored to `0`, capped by single-month seeded history marked `low_limited_history` / `insufficient_history`). Multi-quarter seasonality, supplier lead-time distributions, and ML models require a backend forecasting pipeline once multi-month data accumulates.
+3. **LLM / AI Insights Gateway**: Phase 6 insights are deterministic rule evaluations (`evaluateDeterministicInsights`). Connecting a real generative assistant requires a server-side redacted analytics context builder (never passing raw cross-tenant rows or customer PII).
+4. **Async Export & Durable Scheduled Reports**: `MAX_CUSTOM_REPORT_ROWS = 1000` synchronous exports and manual `run-now` mock triggers must move to Celery Beat cron workers writing expiring pre-signed S3/GCS files and audited `ExportAudit` rows.
+5. **Payment Gateway & Tenant Plan Enforcement Middleware**: `isMockBilling` plan tiers and `billingStatus` transitions (`active_mock`, `trial_mock`, `past_due_mock`, `suspended`) must connect to Stripe/Razorpay webhooks and enforce `maxEmployeesLimit` / `enabledFeatures` server-side across all tenant endpoints.
+6. **Immutable Append-Only Audit Store**: `PlatformAuditLogEntry` records must be persisted in an append-only table with correlation IDs and IP/user-agent forensic context.

@@ -47,8 +47,10 @@ import { handlePhase3MockRoute } from './phase3Handlers';
 import { buildDefaultUnitsForTenant } from './phase2Seed';
 import { initializeAccountingForTenant } from './phase4Seed';
 import { initializePhase5ForTenant } from './phase5Seed';
+import { initializePhase6ForTenant } from './phase6Seed';
 import { handleFinanceMockRoute } from './handlers/financeMockHandlers';
 import { handlePhase5MockRoute } from './handlers/phase5MockHandlers';
+import { handlePhase6MockRoute } from './handlers/phase6MockHandlers';
 
 function delay(ms = 180): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -446,6 +448,7 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
     db.units.push(...buildDefaultUnitsForTenant(tenantId, nowIso));
     initializeAccountingForTenant(db, newTenant, { lockHistorical: false, nowIso });
     initializePhase5ForTenant(db, newTenant, nowIso);
+    initializePhase6ForTenant(db, newTenant, nowIso);
     db.branches.push(headBranch);
     db.employees.push({
       id: `emp-${Date.now()}`,
@@ -1196,6 +1199,8 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
       totalUsers: db.users.length,
       verifiedUsers: db.users.filter((u) => u.emailVerified).length,
       pendingOnboarding: db.tenants.filter((t) => t.status === 'pending_setup').length,
+      totalAutomationExecutions: db.automationExecutions.length,
+      totalDomainEvents: db.domainEvents.length,
     };
   }
 
@@ -1247,6 +1252,18 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
     if (!tenant) throw makeAxiosError(config, 404, 'TENANT_NOT_FOUND', 'Business not found.');
     const body = parseBody<{ status: Tenant['status'] }>(config.data);
     tenant.status = body.status;
+    db.platformAuditLogs.unshift({
+      id: `pal-${Date.now()}`,
+      eventType: 'tenant.status_changed',
+      actorUserId: user.id,
+      actorEmail: user.email,
+      actorName: user.fullName,
+      targetTenantId: tenant.id,
+      targetTenantName: tenant.name,
+      summary: `Tenant "${tenant.name}" status changed to "${tenant.status}".`,
+      status: tenant.status === 'suspended' ? 'warning' : 'success',
+      occurredAt: new Date().toISOString(),
+    });
     return { ...tenant };
   }
 
@@ -1285,6 +1302,16 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
     if (method === 'PATCH') {
       const body = parseBody<PlatformSettings>(config.data);
       db.platformSettings = { ...body };
+      db.platformAuditLogs.unshift({
+        id: `pal-${Date.now()}`,
+        eventType: 'platform.settings_updated',
+        actorUserId: user.id,
+        actorEmail: user.email,
+        actorName: user.fullName,
+        summary: `Updated global SaaS settings (Maintenance mode: ${body.maintenanceMode ? 'ON' : 'OFF'}).`,
+        status: body.maintenanceMode ? 'warning' : 'success',
+        occurredAt: new Date().toISOString(),
+      });
       return { ...db.platformSettings };
     }
   }
@@ -1347,6 +1374,21 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
   });
   if (phase5Result.matched) {
     return phase5Result.data;
+  }
+
+  const phase6Result = handlePhase6MockRoute({
+    config,
+    path,
+    method,
+    query,
+    params,
+    parseBody,
+    makeError: makeAxiosError,
+    requireAuthUser,
+    requireTenantMembership,
+  });
+  if (phase6Result.matched) {
+    return phase6Result.data;
   }
 
   throw makeAxiosError(config, 404, 'MOCK_ENDPOINT_NOT_FOUND', `Unhandled mock route: ${method} ${path}`);

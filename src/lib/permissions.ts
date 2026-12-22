@@ -15,7 +15,8 @@ export type PermissionCategoryId =
   | 'finance'
   | 'logistics'
   | 'communications'
-  | 'automation';
+  | 'automation'
+  | 'analytics';
 
 export type PermissionAction = 'view' | 'create' | 'update' | 'delete' | 'manage';
 
@@ -124,7 +125,12 @@ export type PermissionCode =
   | 'communications.manage_providers'
   | 'automation.view'
   | 'automation.manage_rules'
-  | 'automation.retry_execution';
+  | 'automation.retry_execution'
+  | 'analytics.view_executive'
+  | 'analytics.view_forecasting'
+  | 'analytics.build_reports'
+  | 'analytics.export_reports'
+  | 'analytics.view_insights';
 
 export interface PermissionActionDefinition {
   code: PermissionCode;
@@ -232,6 +238,11 @@ export const PERMISSION_CATEGORIES: PermissionCategoryMeta[] = [
     id: 'automation',
     label: 'Workflow Automation',
     description: 'Event-driven and scheduled business rules, execution logs, retries, and cancellations.',
+  },
+  {
+    id: 'analytics',
+    label: 'Intelligence & Analytics',
+    description: 'Executive intelligence, operational KPIs, run-rate reorder insights, custom reports, and exports.',
   },
 ];
 
@@ -1106,6 +1117,52 @@ export const PERMISSION_MATRIX_ROWS: PermissionResourceRow[] = [
       },
     },
   },
+  {
+    id: 'analytics_intelligence',
+    category: 'analytics',
+    name: 'Business Intelligence & Custom Reports',
+    description: 'Access executive/operational analytics, deterministic reorder run-rates, allowlisted custom reports, and exports.',
+    actions: {
+      view: {
+        code: 'analytics.view_executive',
+        action: 'view',
+        label: 'View Analytics Dashboards',
+        description: 'View executive, sales, purchase, warehouse, customer, supplier, and GL financial analytics.',
+      },
+      create: {
+        code: 'analytics.build_reports',
+        action: 'create',
+        label: 'Custom Report Builder',
+        description: 'Run allowlisted ad-hoc reports across permitted business datasets.',
+      },
+      update: {
+        code: 'analytics.view_forecasting',
+        action: 'update',
+        label: 'Forecasts & Recommendations',
+        description: 'View deterministic demand run-rates and reorder suggestions.',
+      },
+      manage: {
+        code: 'analytics.export_reports',
+        action: 'manage',
+        label: 'Export & Schedule Reports',
+        description: 'Export audited CSV/JSON datasets and manage scheduled report definitions.',
+      },
+    },
+  },
+  {
+    id: 'analytics_insights_row',
+    category: 'analytics',
+    name: 'Deterministic Rule-Based Insights',
+    description: 'Inspect rule-generated operational alerts and supporting financial/stock evidence.',
+    actions: {
+      view: {
+        code: 'analytics.view_insights',
+        action: 'view',
+        label: 'View Business Insights',
+        description: 'Access rule-based insight summaries (non-LLM mock advisory).',
+      },
+    },
+  },
 ];
 
 export const ALL_PERMISSION_CODES: PermissionCode[] = PERMISSION_MATRIX_ROWS.flatMap((row) =>
@@ -1144,6 +1201,8 @@ export const OWNER_PROTECTED_PERMISSIONS: PermissionCode[] = [
   'logistics.view',
   'communications.view',
   'automation.view',
+  'analytics.view_executive',
+  'analytics.export_reports',
 ];
 
 export function getCategoryPermissions(category: PermissionCategoryId): PermissionCode[] {

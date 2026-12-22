@@ -446,6 +446,31 @@ const AutomationExecutionsPage = React.lazy(() =>
     default: m.AutomationExecutionsPage,
   })),
 );
+const ExecutiveAnalyticsPage = React.lazy(() =>
+  import('@/features/analytics/pages/ExecutiveAnalyticsPage').then((m) => ({
+    default: m.ExecutiveAnalyticsPage,
+  })),
+);
+const OperationsAnalyticsPage = React.lazy(() =>
+  import('@/features/analytics/pages/OperationsAnalyticsPage').then((m) => ({
+    default: m.OperationsAnalyticsPage,
+  })),
+);
+const ForecastingReorderPage = React.lazy(() =>
+  import('@/features/analytics/pages/ForecastingReorderPage').then((m) => ({
+    default: m.ForecastingReorderPage,
+  })),
+);
+const CustomReportsExportsPage = React.lazy(() =>
+  import('@/features/analytics/pages/CustomReportsExportsPage').then((m) => ({
+    default: m.CustomReportsExportsPage,
+  })),
+);
+const InsightsAssistantPage = React.lazy(() =>
+  import('@/features/analytics/pages/InsightsAssistantPage').then((m) => ({
+    default: m.InsightsAssistantPage,
+  })),
+);
 
 const PlatformDashboardPage = React.lazy(() =>
   import('@/features/super-admin/pages/PlatformDashboardPage').then((m) => ({
@@ -470,6 +495,26 @@ const PlatformUsersPage = React.lazy(() =>
 const PlatformSubscriptionsPage = React.lazy(() =>
   import('@/features/super-admin/pages/PlatformSubscriptionsPage').then((m) => ({
     default: m.PlatformSubscriptionsPage,
+  })),
+);
+const PlatformPlansPage = React.lazy(() =>
+  import('@/features/super-admin/pages/PlatformPlansPage').then((m) => ({
+    default: m.PlatformPlansPage,
+  })),
+);
+const PlatformTenantUsagePage = React.lazy(() =>
+  import('@/features/super-admin/pages/PlatformTenantUsagePage').then((m) => ({
+    default: m.PlatformTenantUsagePage,
+  })),
+);
+const PlatformIntegrationsPage = React.lazy(() =>
+  import('@/features/super-admin/pages/PlatformIntegrationsPage').then((m) => ({
+    default: m.PlatformIntegrationsPage,
+  })),
+);
+const PlatformAuditLogsPage = React.lazy(() =>
+  import('@/features/super-admin/pages/PlatformAuditLogsPage').then((m) => ({
+    default: m.PlatformAuditLogsPage,
   })),
 );
 const PlatformSettingsPage = React.lazy(() =>
@@ -1183,6 +1228,49 @@ export const AppRouter: React.FC = () => {
                   }
                 />
 
+                {/* Intelligence & Analytics (Phase 6) */}
+                <Route path="analytics" element={<Navigate to="/app/analytics/executive" replace />} />
+                <Route
+                  path="analytics/executive"
+                  element={
+                    <PermissionGuard anyOf={['analytics.view_executive']}>
+                      <ExecutiveAnalyticsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="analytics/operations"
+                  element={
+                    <PermissionGuard anyOf={['analytics.view_executive']}>
+                      <OperationsAnalyticsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="analytics/forecasting"
+                  element={
+                    <PermissionGuard anyOf={['analytics.view_forecasting']}>
+                      <ForecastingReorderPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="analytics/reports"
+                  element={
+                    <PermissionGuard anyOf={['analytics.build_reports', 'analytics.export_reports']}>
+                      <CustomReportsExportsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="analytics/insights"
+                  element={
+                    <PermissionGuard anyOf={['analytics.view_insights', 'analytics.view_executive']}>
+                      <InsightsAssistantPage />
+                    </PermissionGuard>
+                  }
+                />
+
                 {/* Business Management */}
                 <Route
                   path="business/profile"
@@ -1282,6 +1370,10 @@ export const AppRouter: React.FC = () => {
                 <Route path="businesses/:tenantId" element={<PlatformBusinessDetailPage />} />
                 <Route path="users" element={<PlatformUsersPage />} />
                 <Route path="subscriptions" element={<PlatformSubscriptionsPage />} />
+                <Route path="plans" element={<PlatformPlansPage />} />
+                <Route path="usage" element={<PlatformTenantUsagePage />} />
+                <Route path="integrations" element={<PlatformIntegrationsPage />} />
+                <Route path="audit-logs" element={<PlatformAuditLogsPage />} />
                 <Route path="settings" element={<PlatformSettingsPage />} />
               </Route>
             </Route>

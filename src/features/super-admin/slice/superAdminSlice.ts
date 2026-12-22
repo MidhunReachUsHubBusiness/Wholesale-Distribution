@@ -6,11 +6,15 @@ import {
 } from '@/features/super-admin/services/superAdminService';
 import type { ApiError } from '@/types/api';
 import type {
+  PlatformAuditLogEntry,
+  PlatformIntegrationItem,
   PlatformMetrics,
   PlatformSettings,
   PlatformTenantSummary,
+  PlatformTenantUsageRow,
   PlatformUserSummary,
   SubscriptionPlanOverview,
+  TenantSubscriptionRecord,
 } from '@/types/superAdmin';
 import type { BusinessStatus, Tenant } from '@/types/tenant';
 
@@ -20,6 +24,10 @@ export interface SuperAdminState {
   selectedBusinessDetail: PlatformBusinessDetailResponse | null;
   users: PlatformUserSummary[];
   subscriptions: SubscriptionPlanOverview[];
+  tenantSubscriptions: TenantSubscriptionRecord[];
+  usageRows: PlatformTenantUsageRow[];
+  integrations: PlatformIntegrationItem[];
+  auditLogs: PlatformAuditLogEntry[];
   platformSettings: PlatformSettings | null;
   loading: boolean;
 }
@@ -30,6 +38,10 @@ const initialState: SuperAdminState = {
   selectedBusinessDetail: null,
   users: [],
   subscriptions: [],
+  tenantSubscriptions: [],
+  usageRows: [],
+  integrations: [],
+  auditLogs: [],
   platformSettings: null,
   loading: false,
 };
@@ -134,6 +146,54 @@ export const updatePlatformSettingsThunk = createAsyncThunk<
   }
 });
 
+export const fetchTenantSubscriptions = createAsyncThunk<
+  TenantSubscriptionRecord[],
+  void,
+  { rejectValue: ApiError }
+>('superAdmin/fetchTenantSubscriptions', async (_, { rejectWithValue }) => {
+  try {
+    return await superAdminService.listTenantSubscriptions();
+  } catch (err) {
+    return rejectWithValue(err as ApiError);
+  }
+});
+
+export const fetchPlatformUsage = createAsyncThunk<
+  PlatformTenantUsageRow[],
+  void,
+  { rejectValue: ApiError }
+>('superAdmin/fetchUsage', async (_, { rejectWithValue }) => {
+  try {
+    return await superAdminService.listUsageMonitoring();
+  } catch (err) {
+    return rejectWithValue(err as ApiError);
+  }
+});
+
+export const fetchPlatformIntegrations = createAsyncThunk<
+  PlatformIntegrationItem[],
+  void,
+  { rejectValue: ApiError }
+>('superAdmin/fetchIntegrations', async (_, { rejectWithValue }) => {
+  try {
+    return await superAdminService.listIntegrations();
+  } catch (err) {
+    return rejectWithValue(err as ApiError);
+  }
+});
+
+export const fetchPlatformAuditLogs = createAsyncThunk<
+  PlatformAuditLogEntry[],
+  { search?: string; status?: string } | undefined,
+  { rejectValue: ApiError }
+>('superAdmin/fetchAuditLogs', async (params, { rejectWithValue }) => {
+  try {
+    return await superAdminService.listAuditLogs(params);
+  } catch (err) {
+    return rejectWithValue(err as ApiError);
+  }
+});
+
 const superAdminSlice = createSlice({
   name: 'superAdmin',
   initialState,
@@ -207,6 +267,22 @@ const superAdminSlice = createSlice({
       })
       .addCase(updatePlatformSettingsThunk.fulfilled, (state, action) => {
         state.platformSettings = action.payload;
+      })
+      .addCase(fetchTenantSubscriptions.fulfilled, (state, action) => {
+        state.loading = false;
+        state.tenantSubscriptions = action.payload;
+      })
+      .addCase(fetchPlatformUsage.fulfilled, (state, action) => {
+        state.loading = false;
+        state.usageRows = action.payload;
+      })
+      .addCase(fetchPlatformIntegrations.fulfilled, (state, action) => {
+        state.loading = false;
+        state.integrations = action.payload;
+      })
+      .addCase(fetchPlatformAuditLogs.fulfilled, (state, action) => {
+        state.loading = false;
+        state.auditLogs = action.payload;
       });
   },
 });

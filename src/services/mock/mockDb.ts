@@ -29,6 +29,11 @@ import {
   seedInitialPhase5State,
   type Phase5DatabaseSlice,
 } from './phase5Seed';
+import {
+  createEmptyPhase6Slice,
+  seedInitialPhase6State,
+  type Phase6DatabaseSlice,
+} from './phase6Seed';
 
 export interface MockCredentialRecord {
   userId: string;
@@ -40,7 +45,8 @@ export interface MockDatabaseState
   extends Phase2DatabaseSlice,
     Phase3DatabaseSlice,
     Phase4DatabaseSlice,
-    Phase5DatabaseSlice {
+    Phase5DatabaseSlice,
+    Phase6DatabaseSlice {
   users: User[];
   credentials: MockCredentialRecord[];
   activeUserId: string | null;
@@ -176,6 +182,11 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'automation.view',
         'automation.manage_rules',
         'automation.retry_execution',
+        'analytics.view_executive',
+        'analytics.view_forecasting',
+        'analytics.build_reports',
+        'analytics.export_reports',
+        'analytics.view_insights',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -210,6 +221,8 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'communications.view',
         'communications.send',
         'automation.view',
+        'analytics.view_executive',
+        'analytics.view_insights',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -252,6 +265,8 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'communications.view',
         'communications.send',
         'automation.view',
+        'analytics.view_executive',
+        'analytics.view_forecasting',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -299,6 +314,8 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'logistics.manage_routes',
         'communications.view',
         'automation.view',
+        'analytics.view_executive',
+        'analytics.view_forecasting',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -351,6 +368,9 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'communications.view',
         'communications.send',
         'automation.view',
+        'analytics.view_executive',
+        'analytics.build_reports',
+        'analytics.export_reports',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -1078,6 +1098,11 @@ function createInitialState(): MockDatabaseState {
       monthlyPriceLabel: '$49 / mo (Placeholder)',
       maxEmployees: 'Up to 10 employees',
       maxBranches: '1 branch location',
+      maxEmployeesLimit: 10,
+      maxBranchesLimit: 1,
+      enabledFeatures: ['fulfilment', 'double_entry_accounting'],
+      isActive: true,
+      isMockBilling: true,
       activeTenantCount: 1,
       highlights: ['Core tenant settings', 'Default RBAC roles', 'Email invitations'],
     },
@@ -1087,6 +1112,18 @@ function createInitialState(): MockDatabaseState {
       monthlyPriceLabel: '$149 / mo (Placeholder)',
       maxEmployees: 'Up to 50 employees',
       maxBranches: 'Up to 5 branches',
+      maxEmployeesLimit: 50,
+      maxBranchesLimit: 5,
+      enabledFeatures: [
+        'inventory_batches',
+        'fulfilment',
+        'double_entry_accounting',
+        'logistics',
+        'automation',
+        'analytics_executive',
+      ],
+      isActive: true,
+      isMockBilling: true,
       activeTenantCount: 1,
       highlights: ['Custom RBAC roles', 'Multi-branch support', 'Audit-ready structure'],
     },
@@ -1096,6 +1133,20 @@ function createInitialState(): MockDatabaseState {
       monthlyPriceLabel: '$399 / mo (Placeholder)',
       maxEmployees: 'Unlimited employees',
       maxBranches: 'Unlimited branches',
+      maxEmployeesLimit: 999,
+      maxBranchesLimit: 999,
+      enabledFeatures: [
+        'inventory_batches',
+        'fulfilment',
+        'double_entry_accounting',
+        'logistics',
+        'automation',
+        'analytics_executive',
+        'analytics_forecasting',
+        'custom_reports',
+      ],
+      isActive: true,
+      isMockBilling: true,
       activeTenantCount: 1,
       highlights: ['Multi-region distribution', 'Dedicated SLA', 'Upcoming ERP Suite access'],
     },
@@ -1125,10 +1176,12 @@ function createInitialState(): MockDatabaseState {
     ...createPhase3SeedData(),
     ...createEmptyPhase4Slice(),
     ...createEmptyPhase5Slice(),
+    ...createEmptyPhase6Slice(),
   };
 
   seedInitialAccountingState(state);
   seedInitialPhase5State(state);
+  seedInitialPhase6State(state);
   return state;
 }
 

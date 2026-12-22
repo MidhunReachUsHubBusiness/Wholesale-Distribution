@@ -1,4 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit';
+import analyticsReducer from '@/features/analytics/slice/analyticsSlice';
 import authReducer from '@/features/auth/slice/authSlice';
 import automationReducer from '@/features/automation/slice/automationSlice';
 import billingReducer from '@/features/billing/slice/billingSlice';
@@ -44,6 +45,7 @@ export const store = configureStore({
     logistics: logisticsReducer,
     communications: communicationsReducer,
     automation: automationReducer,
+    analytics: analyticsReducer,
   },
 });
 

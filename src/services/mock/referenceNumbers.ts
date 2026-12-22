@@ -27,7 +27,9 @@ export type DocPrefix =
   | 'MSG'
   | 'RUL'
   | 'EXE'
-  | 'TSK';
+  | 'TSK'
+  | 'SCH'
+  | 'EXA';
 
 export function nextDocumentNumber(
   sequences: Record<string, number>,

@@ -235,6 +235,14 @@ export const API_ENDPOINTS = {
     updateBusinessStatus: (tenantId: string) => `/platform/businesses/${tenantId}/status/`,
     users: '/platform/users/',
     subscriptions: '/platform/subscriptions/',
+    plans: '/platform/plans/',
+    planDetail: (planId: string) => `/platform/plans/${planId}/`,
+    tenantSubscriptions: '/platform/subscriptions/tenants/',
+    tenantSubscriptionDetail: (tenantId: string) => `/platform/subscriptions/tenants/${tenantId}/`,
+    usage: '/platform/usage/',
+    integrations: '/platform/integrations/',
+    integrationDetail: (key: string) => `/platform/integrations/${key}/`,
+    auditLogs: '/platform/audit-logs/',
     settings: '/platform/settings/',
   },
   finance: {
@@ -303,5 +311,18 @@ export const API_ENDPOINTS = {
       `/tenants/${tenantId}/automation/executions/${executionId}/${action}/`,
     events: (tenantId: string) => `/tenants/${tenantId}/automation/events/`,
     runScheduled: (tenantId: string) => `/tenants/${tenantId}/automation/schedules/run/`,
+  },
+  analytics: {
+    executive: (tenantId: string) => `/tenants/${tenantId}/analytics/executive/`,
+    operations: (tenantId: string) => `/tenants/${tenantId}/analytics/operations/`,
+    forecasting: (tenantId: string) => `/tenants/${tenantId}/analytics/forecasting/`,
+    reportCatalog: (tenantId: string) => `/tenants/${tenantId}/analytics/reports/catalog/`,
+    runReport: (tenantId: string) => `/tenants/${tenantId}/analytics/reports/run/`,
+    exportReport: (tenantId: string) => `/tenants/${tenantId}/analytics/reports/export/`,
+    exportHistory: (tenantId: string) => `/tenants/${tenantId}/analytics/exports/`,
+    scheduledReports: (tenantId: string) => `/tenants/${tenantId}/analytics/scheduled-reports/`,
+    scheduledReportAction: (tenantId: string, scheduleId: string, action: string) =>
+      `/tenants/${tenantId}/analytics/scheduled-reports/${scheduleId}/${action}/`,
+    insights: (tenantId: string) => `/tenants/${tenantId}/analytics/insights/`,
   },
 } as const;

@@ -1,6 +1,14 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Briefcase, CheckCircle2, ShieldAlert, Users } from 'lucide-react';
+import {
+  Activity,
+  ArrowRight,
+  Briefcase,
+  CheckCircle2,
+  ShieldAlert,
+  Users,
+  Workflow,
+} from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatCard } from '@/components/common/StatCard';
@@ -27,11 +35,23 @@ export const PlatformDashboardPage: React.FC = () => {
         title="Platform Dashboard"
         description="Monitor SaaS tenant adoption, registered users, and overall platform status."
         actions={
-          <Link to="/admin/businesses">
-            <Button variant="outline" size="sm" rightIcon={<ArrowRight className="h-3.5 w-3.5" />}>
-              View All Tenants
-            </Button>
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/admin/usage">
+              <Button variant="outline" size="sm">
+                Usage Monitor
+              </Button>
+            </Link>
+            <Link to="/admin/audit-logs">
+              <Button variant="outline" size="sm">
+                Audit Logs
+              </Button>
+            </Link>
+            <Link to="/admin/businesses">
+              <Button variant="outline" size="sm" rightIcon={<ArrowRight className="h-3.5 w-3.5" />}>
+                View All Tenants
+              </Button>
+            </Link>
+          </div>
         }
       />
 
@@ -59,6 +79,21 @@ export const PlatformDashboardPage: React.FC = () => {
           value={metrics?.pendingOnboarding ?? 0}
           hint="Tenants awaiting configuration"
           icon={<ShieldAlert className="h-4.5 w-4.5" />}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <StatCard
+          label="Platform Automation Executions"
+          value={metrics?.totalAutomationExecutions ?? 0}
+          hint="Mock rule execution runs across active tenants (no worker daemon)"
+          icon={<Workflow className="h-4.5 w-4.5" />}
+        />
+        <StatCard
+          label="Tracked Domain Events"
+          value={metrics?.totalDomainEvents ?? 0}
+          hint="Operational metadata event count without exposing tenant PII"
+          icon={<Activity className="h-4.5 w-4.5" />}
         />
       </div>
 
