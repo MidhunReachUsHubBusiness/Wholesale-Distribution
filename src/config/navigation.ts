@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   Mail,
   MapPin,
+  MessageSquare,
   Package,
   PackageCheck,
   Receipt,
@@ -32,6 +33,7 @@ import {
   Users,
   Wallet,
   Warehouse,
+  Zap,
 } from 'lucide-react';
 import type { PermissionCode } from '@/lib/permissions';
 
@@ -547,6 +549,84 @@ export const WORKSPACE_NAV_GROUPS: NavGroupConfig[] = [
     ],
   },
   {
+    id: 'logistics',
+    title: 'LOGISTICS & DELIVERY',
+    items: [
+      {
+        id: 'deliveries',
+        label: 'Delivery Management',
+        path: '/app/logistics/deliveries',
+        icon: Truck,
+        requiredPermissions: ['logistics.view', 'logistics.update_delivery'],
+        matchPaths: ['/app/logistics/deliveries'],
+      },
+      {
+        id: 'delivery-staff',
+        label: 'Delivery Staff',
+        path: '/app/logistics/drivers',
+        icon: Users,
+        requiredPermissions: ['logistics.view', 'logistics.assign_driver'],
+      },
+      {
+        id: 'routes-tracking',
+        label: 'Routes & Tracking',
+        path: '/app/logistics/routes',
+        icon: MapPin,
+        requiredPermissions: ['logistics.view', 'logistics.manage_routes'],
+      },
+    ],
+  },
+  {
+    id: 'comms-automation',
+    title: 'COMMUNICATIONS & AUTOMATION',
+    items: [
+      {
+        id: 'communication-history',
+        label: 'Communication History',
+        path: '/app/communications/history',
+        icon: MessageSquare,
+        requiredPermissions: ['communications.view', 'communications.send'],
+        matchPaths: ['/app/communications/history', '/app/communications/channels'],
+        children: [
+          {
+            id: 'comm-logs',
+            label: 'Messages & Follow-Ups',
+            path: '/app/communications/history',
+            requiredPermissions: ['communications.view', 'communications.send'],
+          },
+          {
+            id: 'comm-channels',
+            label: 'Channels & Consent (Mock)',
+            path: '/app/communications/channels',
+            requiredPermissions: ['communications.view', 'communications.manage_providers'],
+          },
+        ],
+      },
+      {
+        id: 'automation-workflows',
+        label: 'Workflow Automation',
+        path: '/app/automation/rules',
+        icon: Zap,
+        requiredPermissions: ['automation.view', 'automation.manage_rules'],
+        matchPaths: ['/app/automation/rules', '/app/automation/executions'],
+        children: [
+          {
+            id: 'automation-rules',
+            label: 'Rules Builder',
+            path: '/app/automation/rules',
+            requiredPermissions: ['automation.view', 'automation.manage_rules'],
+          },
+          {
+            id: 'automation-executions',
+            label: 'Execution Queue & Events',
+            path: '/app/automation/executions',
+            requiredPermissions: ['automation.view', 'automation.retry_execution'],
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: 'business-management',
     title: 'BUSINESS MANAGEMENT',
     items: [
@@ -740,10 +820,19 @@ export const ROUTE_BREADCRUMBS: Record<string, { label: string; group?: string }
   '/app/finance/statements': { label: 'P&L and Balance Sheet', group: 'Finance & Accounting' },
   '/app/finance/subledgers': { label: 'AR / AP Aging', group: 'Finance & Accounting' },
   '/app/finance/tax': { label: 'GST Tax Summary', group: 'Finance & Accounting' },
+  '/app/finance/cash-flow': { label: 'Cash Flow Statement', group: 'Finance & Accounting' },
+  '/app/finance/collections': { label: 'Collections & Payments', group: 'Finance & Accounting' },
   '/app/finance/banking': { label: 'Cash & Bank Accounts', group: 'Finance & Accounting' },
   '/app/finance/reconciliation': { label: 'Bank Reconciliation', group: 'Finance & Accounting' },
   '/app/finance/expenses': { label: 'Operating Expenses', group: 'Finance & Accounting' },
   '/app/finance/periods': { label: 'Fiscal Periods', group: 'Finance & Accounting' },
+  '/app/logistics/deliveries': { label: 'Delivery Management', group: 'Logistics & Delivery' },
+  '/app/logistics/drivers': { label: 'Delivery Staff', group: 'Logistics & Delivery' },
+  '/app/logistics/routes': { label: 'Routes & Tracking', group: 'Logistics & Delivery' },
+  '/app/communications/history': { label: 'Communication History', group: 'Communications & Automation' },
+  '/app/communications/channels': { label: 'Channels & Consent (Mock)', group: 'Communications & Automation' },
+  '/app/automation/rules': { label: 'Workflow Rules Builder', group: 'Communications & Automation' },
+  '/app/automation/executions': { label: 'Automation Execution Logs', group: 'Communications & Automation' },
   '/app/business/profile': { label: 'Business Profile', group: 'Business Management' },
   '/app/business/branches': { label: 'Branches', group: 'Business Management' },
   '/app/team/employees': { label: 'Employees', group: 'Team Management' },

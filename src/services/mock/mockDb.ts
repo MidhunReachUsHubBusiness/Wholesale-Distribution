@@ -24,6 +24,11 @@ import {
   seedInitialAccountingState,
   type Phase4DatabaseSlice,
 } from './phase4Seed';
+import {
+  createEmptyPhase5Slice,
+  seedInitialPhase5State,
+  type Phase5DatabaseSlice,
+} from './phase5Seed';
 
 export interface MockCredentialRecord {
   userId: string;
@@ -31,7 +36,11 @@ export interface MockCredentialRecord {
   password: string;
 }
 
-export interface MockDatabaseState extends Phase2DatabaseSlice, Phase3DatabaseSlice, Phase4DatabaseSlice {
+export interface MockDatabaseState
+  extends Phase2DatabaseSlice,
+    Phase3DatabaseSlice,
+    Phase4DatabaseSlice,
+    Phase5DatabaseSlice {
   users: User[];
   credentials: MockCredentialRecord[];
   activeUserId: string | null;
@@ -157,6 +166,16 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'finance.view_reports',
         'finance.export_reports',
         'finance.view_tax_reports',
+        'logistics.view',
+        'logistics.assign_driver',
+        'logistics.update_delivery',
+        'logistics.manage_routes',
+        'communications.view',
+        'communications.send',
+        'communications.manage_providers',
+        'automation.view',
+        'automation.manage_rules',
+        'automation.retry_execution',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -187,6 +206,10 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'returns.view',
         'returns.create',
         'returns.manage_replacements',
+        'logistics.view',
+        'communications.view',
+        'communications.send',
+        'automation.view',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -225,6 +248,10 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'purchases.manage_bills',
         'returns.view',
         'returns.create',
+        'logistics.view',
+        'communications.view',
+        'communications.send',
+        'automation.view',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -266,6 +293,12 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'returns.view',
         'returns.inspect',
         'returns.process',
+        'logistics.view',
+        'logistics.assign_driver',
+        'logistics.update_delivery',
+        'logistics.manage_routes',
+        'communications.view',
+        'automation.view',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -315,6 +348,9 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'finance.view_reports',
         'finance.export_reports',
         'finance.view_tax_reports',
+        'communications.view',
+        'communications.send',
+        'automation.view',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -327,7 +363,15 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
       description: 'Executes assigned dispatch runs and delivery confirmation handoffs.',
       isSystem: true,
       isOwnerRole: false,
-      permissions: ['business.view', 'branches.view', 'fulfilment.view', 'fulfilment.dispatch_orders'],
+      permissions: [
+        'business.view',
+        'branches.view',
+        'fulfilment.view',
+        'fulfilment.dispatch_orders',
+        'logistics.view',
+        'logistics.update_delivery',
+        'communications.view',
+      ],
       employeeCount: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -1080,9 +1124,11 @@ function createInitialState(): MockDatabaseState {
     ...createPhase2SeedData(),
     ...createPhase3SeedData(),
     ...createEmptyPhase4Slice(),
+    ...createEmptyPhase5Slice(),
   };
 
   seedInitialAccountingState(state);
+  seedInitialPhase5State(state);
   return state;
 }
 

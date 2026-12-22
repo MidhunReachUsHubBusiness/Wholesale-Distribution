@@ -12,7 +12,10 @@ export type PermissionCategoryId =
   | 'sales'
   | 'fulfilment'
   | 'returns'
-  | 'finance';
+  | 'finance'
+  | 'logistics'
+  | 'communications'
+  | 'automation';
 
 export type PermissionAction = 'view' | 'create' | 'update' | 'delete' | 'manage';
 
@@ -111,7 +114,17 @@ export type PermissionCode =
   | 'finance.approve_expenses'
   | 'finance.view_reports'
   | 'finance.export_reports'
-  | 'finance.view_tax_reports';
+  | 'finance.view_tax_reports'
+  | 'logistics.view'
+  | 'logistics.assign_driver'
+  | 'logistics.update_delivery'
+  | 'logistics.manage_routes'
+  | 'communications.view'
+  | 'communications.send'
+  | 'communications.manage_providers'
+  | 'automation.view'
+  | 'automation.manage_rules'
+  | 'automation.retry_execution';
 
 export interface PermissionActionDefinition {
   code: PermissionCode;
@@ -204,6 +217,21 @@ export const PERMISSION_CATEGORIES: PermissionCategoryMeta[] = [
     id: 'finance',
     label: 'Finance & Accounting',
     description: 'Chart of accounts, journals, fiscal periods, AR/AP subledgers, banking, expenses, and GST reports.',
+  },
+  {
+    id: 'logistics',
+    label: 'Logistics & Delivery',
+    description: 'Delivery task execution, driver assignments, route manifests, shipment tracking, and proof of delivery.',
+  },
+  {
+    id: 'communications',
+    label: 'Communications & Channels',
+    description: 'Customer, supplier, and employee communication logs plus WhatsApp, Email, and SMS provider boundaries.',
+  },
+  {
+    id: 'automation',
+    label: 'Workflow Automation',
+    description: 'Event-driven and scheduled business rules, execution logs, retries, and cancellations.',
   },
 ];
 
@@ -994,6 +1022,90 @@ export const PERMISSION_MATRIX_ROWS: PermissionResourceRow[] = [
       },
     },
   },
+  {
+    id: 'logistics_deliveries',
+    category: 'logistics',
+    name: 'Deliveries, Drivers & POD',
+    description: 'Track shipment deliveries, assign drivers, update statuses, capture proof, and organize routes.',
+    actions: {
+      view: {
+        code: 'logistics.view',
+        action: 'view',
+        label: 'View Deliveries & Routes',
+        description: 'View delivery tasks, driver roster, and shipment tracking timelines.',
+      },
+      create: {
+        code: 'logistics.assign_driver',
+        action: 'create',
+        label: 'Assign Delivery Staff',
+        description: 'Assign or reassign active employees to delivery tasks and routes.',
+      },
+      update: {
+        code: 'logistics.update_delivery',
+        action: 'update',
+        label: 'Update Delivery & POD',
+        description: 'Transition delivery statuses, record partial/failed outcomes, reschedule, or capture POD.',
+      },
+      manage: {
+        code: 'logistics.manage_routes',
+        action: 'manage',
+        label: 'Manage Routes & Manifests',
+        description: 'Create and update route manifests and stop sequences.',
+      },
+    },
+  },
+  {
+    id: 'communications_channels',
+    category: 'communications',
+    name: 'Messaging & Channels',
+    description: 'Send operational customer/supplier messages, review history, and configure mock channel boundaries.',
+    actions: {
+      view: {
+        code: 'communications.view',
+        action: 'view',
+        label: 'View Communication History',
+        description: 'Inspect customer, supplier, and employee message attempts and follow-up tasks.',
+      },
+      create: {
+        code: 'communications.send',
+        action: 'create',
+        label: 'Send Messages',
+        description: 'Trigger manual operational notifications or payment/delivery reminders.',
+      },
+      manage: {
+        code: 'communications.manage_providers',
+        action: 'manage',
+        label: 'Manage Providers & Consent',
+        description: 'Configure mock WhatsApp/Email/SMS channel settings and opt-in preferences.',
+      },
+    },
+  },
+  {
+    id: 'automation_workflows',
+    category: 'automation',
+    name: 'Automation Rules & Executions',
+    description: 'Manage automated business workflows, review execution logs, retry failures, and cancel runs.',
+    actions: {
+      view: {
+        code: 'automation.view',
+        action: 'view',
+        label: 'View Automation Rules & Logs',
+        description: 'Inspect configured workflows, domain events, and execution history.',
+      },
+      create: {
+        code: 'automation.manage_rules',
+        action: 'create',
+        label: 'Manage Automation Rules',
+        description: 'Create, edit, toggle, and run workflow automation rules.',
+      },
+      manage: {
+        code: 'automation.retry_execution',
+        action: 'manage',
+        label: 'Retry & Cancel Executions',
+        description: 'Retry failed/queued executions and safely cancel queued runs.',
+      },
+    },
+  },
 ];
 
 export const ALL_PERMISSION_CODES: PermissionCode[] = PERMISSION_MATRIX_ROWS.flatMap((row) =>
@@ -1029,6 +1141,9 @@ export const OWNER_PROTECTED_PERMISSIONS: PermissionCode[] = [
   'finance.reverse_journal',
   'finance.manage_periods',
   'finance.view_reports',
+  'logistics.view',
+  'communications.view',
+  'automation.view',
 ];
 
 export function getCategoryPermissions(category: PermissionCategoryId): PermissionCode[] {

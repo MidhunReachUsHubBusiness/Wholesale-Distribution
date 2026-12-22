@@ -17,6 +17,7 @@ import {
   reserveStockForOrderLine,
 } from '../phase3InventoryOps';
 import { syncPartySubledgerBalances } from '../phase4PostingEngine';
+import { emitDomainEvent } from '../phase5AutomationEngine';
 import { nextDocumentNumber } from '../referenceNumbers';
 
 function paginateList<T>(items: T[], page = 1, pageSize = 10) {
@@ -829,4 +830,23 @@ export function confirmOrderWithReservation(
       timestamp: nowIso,
     });
   }
+
+  emitDomainEvent(db, {
+    tenantId: order.tenantId,
+    eventType: 'order.confirmed',
+    entityType: 'sales_order',
+    entityId: order.id,
+    entityNumber: order.orderNumber,
+    actorUserId: db.activeUserId ?? 'system',
+    actorName,
+    dedupeKey: 'confirmed',
+    payload: {
+      customerId: order.customerId,
+      customerName: order.customerName,
+      warehouseName: order.warehouseName,
+      orderTotal: order.grandTotal,
+      summary: `Order ${order.orderNumber} confirmed for ${order.customerName} at ${order.warehouseName} (${order.totalQuantity} units).`,
+    },
+    nowIso,
+  });
 }

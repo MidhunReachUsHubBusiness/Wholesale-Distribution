@@ -23,8 +23,19 @@ export interface AppNotification {
   tenantId: string | null;
   title: string;
   description: string;
-  category: 'system' | 'employee' | 'role' | 'business';
+  category:
+    | 'system'
+    | 'employee'
+    | 'role'
+    | 'business'
+    | 'logistics'
+    | 'order'
+    | 'payment'
+    | 'automation';
   read: boolean;
   createdAt: string;
   actionUrl?: string;
+  targetRoleNames?: string[];
+  sourceEventType?: string;
+  sourceEventId?: string;
 }

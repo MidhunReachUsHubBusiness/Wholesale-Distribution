@@ -428,3 +428,50 @@ All Phase 4 monetary boundaries serialize exact 2-decimal strings (`"1250.50"`) 
    - `Composition Scheme`: Non-ITC vendor purchase tax is absorbed into cost/expense (`5400`/expense); zero ITC claimed.
    - `Unregistered`: No Output GST liability or Input ITC claimed.
    - `VAT / International`: Indian GST filing & accounts (`1410–1430`, `2210–2230`) are disallowed/deferred until international VAT rules are implemented.
+
+---
+
+## 20. Logistics, Communications & Automation Endpoints (Phase 5)
+
+All Phase 5 records are strictly tenant-scoped. Delivery operations extend existing Fulfilment `DispatchRecord` shipments without re-posting inventory deductions or Phase 4 COGS/Revenue GL journals. External messaging adapters (`whatsapp`, `email`, `sms`) are **mock boundaries only** (`isMockProvider: true`, `deliveryStatus: 'mock_sent' | 'skipped' | 'failed'`) until connected to Django backend Celery workers and external provider webhooks.
+
+### Logistics & Delivery (`logisticsService`)
+| Method | Endpoint | Permission | Request / Query | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/logistics/deliveries/` | `logistics.view` | Query: `status`, `assignedEmployeeId`, `search` | `DeliveryTask[]` |
+| `POST` | `/tenants/{tenant_id}/logistics/deliveries/` | `logistics.assign_driver` | `CreateDeliveryTaskPayload` (`dispatchId`, optional `assignedEmployeeId`, `idempotencyKey`) | `DeliveryTask` |
+| `GET` | `/tenants/{tenant_id}/logistics/deliveries/{delivery_id}/` | `logistics.view` | `—` | `DeliveryTask` |
+| `POST` | `/tenants/{tenant_id}/logistics/deliveries/{delivery_id}/assign/` | `logistics.assign_driver` | `AssignDeliveryDriverPayload` (`employeeId` verified active in tenant) | `DeliveryTask` |
+| `POST` | `/tenants/{tenant_id}/logistics/deliveries/{delivery_id}/status/` | `logistics.update_delivery` | `FailOrRescheduleDeliveryPayload` (`out_for_delivery \| failed \| reschedule \| cancel`) | `DeliveryTask` |
+| `POST` | `/tenants/{tenant_id}/logistics/deliveries/{delivery_id}/complete/` | `logistics.update_delivery` | `CompleteDeliveryPayload` (`full \| partial`, POD metadata + mock attachment ref, `idempotencyKey`) | `DeliveryTask` (syncs `DispatchRecord` &amp; `SalesOrder`) |
+| `GET` | `/tenants/{tenant_id}/logistics/routes/` | `logistics.view` | `—` | `DeliveryRoute[]` |
+| `POST` | `/tenants/{tenant_id}/logistics/routes/` | `logistics.manage_routes` | `CreateRoutePayload` (tenant-verified stops) | `DeliveryRoute` |
+| `POST` | `/tenants/{tenant_id}/logistics/routes/{route_id}/{action}/` | `logistics.manage_routes` | `action` in `start \| complete \| cancel` | `DeliveryRoute` |
+| `GET` | `/tenants/{tenant_id}/logistics/drivers/` | `logistics.view` | `—` | `DeliveryStaffSummary[]` |
+| `GET` | `/tenants/{tenant_id}/logistics/tracking/{tracking_ref}/` | `logistics.view` | Matches `shipmentNumber`, `deliveryNumber`, `trackingReference`, or `orderNumber` | `{ shipmentNumber, status, checkpoints }` |
+
+### Communications & Mock Providers (`communicationsService`)
+| Method | Endpoint | Permission | Request / Query | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/communications/history/` | `communications.view` | Query: `channel`, `recipientType`, `status`, `search` | `CommunicationLog[]` |
+| `POST` | `/tenants/{tenant_id}/communications/send/` | `communications.send` | `SendCommunicationPayload` (sanitizes sensitive tax/auth fields; respects consent &amp; preferences; supports `idempotencyKey`) | `CommunicationLog` |
+| `GET` | `/tenants/{tenant_id}/communications/providers/` | `communications.view` | `—` | `CommunicationChannelProviderConfig[]` (`isMockProvider: true`) |
+| `PATCH` | `/tenants/{tenant_id}/communications/providers/{channel}/` | `communications.manage_providers` | `UpdateProviderConfigPayload` | `CommunicationChannelProviderConfig` |
+| `GET` / `PATCH` | `/tenants/{tenant_id}/communications/consents/` | `communications.view` / `manage_providers` | `UpdateConsentPayload` (email/sms/whatsapp opt-in toggles) | `RecipientChannelConsent` / list |
+| `GET` / `POST` | `/tenants/{tenant_id}/communications/follow-ups/` | `communications.view` / `communications.send` | `action` in `complete \| dismiss` on `/{task_id}/{action}/` | `CustomerFollowUpTask` |
+
+### Domain Events & Automation (`automationService`)
+| Method | Endpoint | Permission | Request / Query | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` / `POST` | `/tenants/{tenant_id}/automation/rules/` | `automation.view` / `manage_rules` | `CreateAutomationRulePayload` (`event \| scheduled`) | `AutomationRule` / list |
+| `PATCH` | `/tenants/{tenant_id}/automation/rules/{rule_id}/` | `automation.manage_rules` | `Partial<CreateAutomationRulePayload>` | `AutomationRule` |
+| `POST` | `/tenants/{tenant_id}/automation/rules/{rule_id}/toggle/` | `automation.manage_rules` | `—` | `AutomationRule` |
+| `GET` | `/tenants/{tenant_id}/automation/executions/` | `automation.view` | Query: `status`, `triggerMode`, `search` | `AutomationExecution[]` |
+| `POST` | `/tenants/{tenant_id}/automation/executions/{execution_id}/{action}/` | `automation.retry_execution` | `action` in `retry \| cancel` | `AutomationExecution` |
+| `GET` | `/tenants/{tenant_id}/automation/events/` | `automation.view` | `—` | `DomainEventRecord[]` (Phase 6-ready correlation IDs &amp; redacted payloads) |
+| `POST` | `/tenants/{tenant_id}/automation/schedules/run/` | `automation.manage_rules` | `RunScheduledAutomationPayload` (`asOfDate?`, `ruleId?`) | `{ evaluationsRun, executionsCreated, executions }` |
+
+### Backend Worker & Provider Contracts Required in Django
+1. **Transactional Outbox & Celery Workers**: Operational commits (`sales_order.confirmed`, `grn.posted`, `dispatch.dispatched`, `delivery.completed`, `inventory.low_stock`) must write `DomainEvent` records inside the DB transaction (`django.db.transaction.on_commit`) and hand off execution to Celery workers with durable unique constraints on `(tenant_id, idempotency_key)` and recursion depth/cycle guards.
+2. **Real Messaging Providers & Webhooks**: WhatsApp Cloud API, SMTP/SES Email, and DLT SMS credentials must be encrypted server-side (never stored in browser state). Inbound webhook callbacks must update `CommunicationLog.deliveryStatus` (`queued -> sent -> delivered | failed`) and recipient STOP/opt-out states.
+3. **POD Media Storage**: `DeliveryProofAttachment` references (`fileName`, `mimeType`, `mockStorageRef`) must map to short-lived pre-signed object storage URLs (S3/GCS) with tenant prefix isolation rather than public blobs.

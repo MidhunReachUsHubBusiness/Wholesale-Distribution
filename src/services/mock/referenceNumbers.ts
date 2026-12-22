@@ -20,7 +20,14 @@ export type DocPrefix =
   | 'DN'
   | 'MOV'
   | 'JE'
-  | 'EXP';
+  | 'EXP'
+  | 'DLV'
+  | 'RTE'
+  | 'EVT'
+  | 'MSG'
+  | 'RUL'
+  | 'EXE'
+  | 'TSK';
 
 export function nextDocumentNumber(
   sequences: Record<string, number>,

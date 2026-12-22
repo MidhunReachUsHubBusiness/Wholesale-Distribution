@@ -1,13 +1,16 @@
 import { configureStore } from '@reduxjs/toolkit';
 import authReducer from '@/features/auth/slice/authSlice';
+import automationReducer from '@/features/automation/slice/automationSlice';
 import billingReducer from '@/features/billing/slice/billingSlice';
 import settingsReducer from '@/features/business-settings/slice/settingsSlice';
+import communicationsReducer from '@/features/communications/slice/communicationsSlice';
 import customerReducer from '@/features/customers/slice/customerSlice';
 import employeesReducer from '@/features/employees/slice/employeeSlice';
 import financeReducer from '@/features/finance/slice/financeSlice';
 import fulfilmentReducer from '@/features/fulfilment/slice/fulfilmentSlice';
 import inventoryReducer from '@/features/inventory/slice/inventorySlice';
 import invitationsReducer from '@/features/invitations/slice/invitationSlice';
+import logisticsReducer from '@/features/logistics/slice/logisticsSlice';
 import productReducer from '@/features/products/slice/productSlice';
 import purchasingReducer from '@/features/purchasing/slice/purchasingSlice';
 import returnsReducer from '@/features/returns/slice/returnsSlice';
@@ -38,6 +41,9 @@ export const store = configureStore({
     billing: billingReducer,
     returns: returnsReducer,
     finance: financeReducer,
+    logistics: logisticsReducer,
+    communications: communicationsReducer,
+    automation: automationReducer,
   },
 });
 

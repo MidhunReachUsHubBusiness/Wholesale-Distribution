@@ -266,4 +266,42 @@ export const API_ENDPOINTS = {
       `/tenants/${tenantId}/finance/expenses/${expenseId}/${action}/`,
     taxSummary: (tenantId: string) => `/tenants/${tenantId}/finance/tax/gst-summary/`,
   },
+  logistics: {
+    deliveries: (tenantId: string) => `/tenants/${tenantId}/logistics/deliveries/`,
+    deliveryDetail: (tenantId: string, deliveryId: string) =>
+      `/tenants/${tenantId}/logistics/deliveries/${deliveryId}/`,
+    deliveryAction: (tenantId: string, deliveryId: string, action: string) =>
+      `/tenants/${tenantId}/logistics/deliveries/${deliveryId}/${action}/`,
+    routes: (tenantId: string) => `/tenants/${tenantId}/logistics/routes/`,
+    routeDetail: (tenantId: string, routeId: string) =>
+      `/tenants/${tenantId}/logistics/routes/${routeId}/`,
+    routeAction: (tenantId: string, routeId: string, action: string) =>
+      `/tenants/${tenantId}/logistics/routes/${routeId}/${action}/`,
+    drivers: (tenantId: string) => `/tenants/${tenantId}/logistics/drivers/`,
+    tracking: (tenantId: string, trackingRef: string) =>
+      `/tenants/${tenantId}/logistics/tracking/${trackingRef}/`,
+  },
+  communications: {
+    history: (tenantId: string) => `/tenants/${tenantId}/communications/history/`,
+    send: (tenantId: string) => `/tenants/${tenantId}/communications/send/`,
+    providers: (tenantId: string) => `/tenants/${tenantId}/communications/providers/`,
+    providerDetail: (tenantId: string, channel: string) =>
+      `/tenants/${tenantId}/communications/providers/${channel}/`,
+    consents: (tenantId: string) => `/tenants/${tenantId}/communications/consents/`,
+    followUpTasks: (tenantId: string) => `/tenants/${tenantId}/communications/follow-ups/`,
+    followUpAction: (tenantId: string, taskId: string, action: string) =>
+      `/tenants/${tenantId}/communications/follow-ups/${taskId}/${action}/`,
+  },
+  automation: {
+    rules: (tenantId: string) => `/tenants/${tenantId}/automation/rules/`,
+    ruleDetail: (tenantId: string, ruleId: string) =>
+      `/tenants/${tenantId}/automation/rules/${ruleId}/`,
+    ruleAction: (tenantId: string, ruleId: string, action: string) =>
+      `/tenants/${tenantId}/automation/rules/${ruleId}/${action}/`,
+    executions: (tenantId: string) => `/tenants/${tenantId}/automation/executions/`,
+    executionAction: (tenantId: string, executionId: string, action: string) =>
+      `/tenants/${tenantId}/automation/executions/${executionId}/${action}/`,
+    events: (tenantId: string) => `/tenants/${tenantId}/automation/events/`,
+    runScheduled: (tenantId: string) => `/tenants/${tenantId}/automation/schedules/run/`,
+  },
 } as const;

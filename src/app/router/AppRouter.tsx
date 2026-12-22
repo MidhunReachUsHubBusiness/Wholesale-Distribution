@@ -406,6 +406,47 @@ const GstTaxReportPage = React.lazy(() =>
   })),
 );
 
+const DeliveriesPage = React.lazy(() =>
+  import('@/features/logistics/pages/DeliveriesPage').then((m) => ({
+    default: m.DeliveriesPage,
+  })),
+);
+const DeliveryDetailPage = React.lazy(() =>
+  import('@/features/logistics/pages/DeliveryDetailPage').then((m) => ({
+    default: m.DeliveryDetailPage,
+  })),
+);
+const DeliveryStaffPage = React.lazy(() =>
+  import('@/features/logistics/pages/DeliveryStaffPage').then((m) => ({
+    default: m.DeliveryStaffPage,
+  })),
+);
+const RoutesTrackingPage = React.lazy(() =>
+  import('@/features/logistics/pages/RoutesTrackingPage').then((m) => ({
+    default: m.RoutesTrackingPage,
+  })),
+);
+const CommunicationHistoryPage = React.lazy(() =>
+  import('@/features/communications/pages/CommunicationHistoryPage').then((m) => ({
+    default: m.CommunicationHistoryPage,
+  })),
+);
+const ChannelsProvidersPage = React.lazy(() =>
+  import('@/features/communications/pages/ChannelsProvidersPage').then((m) => ({
+    default: m.ChannelsProvidersPage,
+  })),
+);
+const AutomationRulesPage = React.lazy(() =>
+  import('@/features/automation/pages/AutomationRulesPage').then((m) => ({
+    default: m.AutomationRulesPage,
+  })),
+);
+const AutomationExecutionsPage = React.lazy(() =>
+  import('@/features/automation/pages/AutomationExecutionsPage').then((m) => ({
+    default: m.AutomationExecutionsPage,
+  })),
+);
+
 const PlatformDashboardPage = React.lazy(() =>
   import('@/features/super-admin/pages/PlatformDashboardPage').then((m) => ({
     default: m.PlatformDashboardPage,
@@ -1072,6 +1113,72 @@ export const AppRouter: React.FC = () => {
                   element={
                     <PermissionGuard anyOf={['finance.view_tax_reports']}>
                       <GstTaxReportPage />
+                    </PermissionGuard>
+                  }
+                />
+
+                {/* Phase 5: Logistics, Communications & Automation */}
+                <Route
+                  path="logistics/deliveries"
+                  element={
+                    <PermissionGuard anyOf={['logistics.view', 'logistics.update_delivery']}>
+                      <DeliveriesPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="logistics/deliveries/:deliveryId"
+                  element={
+                    <PermissionGuard anyOf={['logistics.view', 'logistics.update_delivery']}>
+                      <DeliveryDetailPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="logistics/drivers"
+                  element={
+                    <PermissionGuard anyOf={['logistics.view', 'logistics.assign_driver']}>
+                      <DeliveryStaffPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="logistics/routes"
+                  element={
+                    <PermissionGuard anyOf={['logistics.view', 'logistics.manage_routes']}>
+                      <RoutesTrackingPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="communications/history"
+                  element={
+                    <PermissionGuard anyOf={['communications.view', 'communications.send']}>
+                      <CommunicationHistoryPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="communications/channels"
+                  element={
+                    <PermissionGuard anyOf={['communications.view', 'communications.manage_providers']}>
+                      <ChannelsProvidersPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="automation/rules"
+                  element={
+                    <PermissionGuard anyOf={['automation.view', 'automation.manage_rules']}>
+                      <AutomationRulesPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="automation/executions"
+                  element={
+                    <PermissionGuard anyOf={['automation.view', 'automation.retry_execution']}>
+                      <AutomationExecutionsPage />
                     </PermissionGuard>
                   }
                 />

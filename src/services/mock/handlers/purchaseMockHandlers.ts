@@ -23,6 +23,7 @@ import {
   resolvePeriodForDate,
   updateWacOnGrnReceipt,
 } from '../phase4PostingEngine';
+import { emitDomainEvent } from '../phase5AutomationEngine';
 import { nextDocumentNumber } from '../referenceNumbers';
 
 function paginateList<T>(items: T[], page = 1, pageSize = 10) {
@@ -1015,6 +1016,25 @@ export function handlePurchaseMockRoute(
 
       db.grns.unshift(createdGrn);
       postGrnReceiptJournal(db, tenantId, createdGrn, user.fullName);
+      emitDomainEvent(db, {
+        tenantId,
+        eventType: 'grn.completed',
+        entityType: 'grn',
+        entityId: createdGrn.id,
+        entityNumber: createdGrn.grnNumber,
+        actorUserId: user.id,
+        actorName: user.fullName,
+        dedupeKey: 'posted',
+        payload: {
+          poId: createdGrn.purchaseOrderId,
+          poNumber: createdGrn.poNumber,
+          supplierId: createdGrn.supplierId,
+          supplierName: createdGrn.supplierName,
+          acceptedQuantity: createdGrn.totalAcceptedQuantity,
+          summary: `${createdGrn.grnNumber} accepted ${createdGrn.totalAcceptedQuantity} unit(s) from ${createdGrn.supplierName} for PO ${createdGrn.poNumber}.`,
+        },
+        nowIso,
+      });
       if (body.idempotencyKey) {
         db.processedIdempotencyKeys[`${tenantId}:grn:${body.idempotencyKey}`] = createdGrn;
       }

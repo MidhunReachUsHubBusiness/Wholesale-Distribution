@@ -65,6 +65,7 @@ import {
   syncPartySubledgerBalances,
   toMinorUnits,
 } from './phase4PostingEngine';
+import { emitDomainEvent } from './phase5AutomationEngine';
 import { nextDocumentNumber } from './referenceNumbers';
 
 export interface Phase2HandlerContext {
@@ -2032,6 +2033,30 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
       user.fullName,
     );
     recomputeDerivedCounts(db);
+
+    const whAvail = db.inventoryStocks
+      .filter((s) => s.tenantId === tenantId && s.productId === product.id && s.warehouseId === warehouse.id)
+      .reduce((acc, s) => acc + s.availableQuantity, 0);
+    if (product.trackInventory && product.reorderLevel > 0 && whAvail <= product.reorderLevel) {
+      emitDomainEvent(db, {
+        tenantId,
+        eventType: 'inventory.low_stock',
+        entityType: 'inventory_stock',
+        entityId: `${product.id}::${warehouse.id}`,
+        entityNumber: product.sku,
+        actorUserId: user.id,
+        actorName: user.fullName,
+        dedupeKey: nowIso.slice(0, 10),
+        payload: {
+          productId: product.id,
+          warehouseId: warehouse.id,
+          warehouseName: warehouse.name,
+          availableQuantity: whAvail,
+          reorderLevel: product.reorderLevel,
+        },
+        nowIso,
+      });
+    }
 
     return {
       matched: true,

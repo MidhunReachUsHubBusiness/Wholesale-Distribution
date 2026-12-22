@@ -17,6 +17,7 @@ import {
   postDispatchCogsJournal,
   resolvePeriodForDate,
 } from '../phase4PostingEngine';
+import { emitDomainEvent } from '../phase5AutomationEngine';
 import { nextDocumentNumber } from '../referenceNumbers';
 
 export function handleFulfilmentMockRoute(
@@ -644,6 +645,98 @@ export function handleFulfilmentMockRoute(
         });
       }
 
+      // Sync or provision a Phase 5 DeliveryTask referencing this existing DispatchRecord
+      const existingTask = db.deliveryTasks.find(
+        (t) => t.tenantId === tenantId && t.dispatchId === dsp.id && t.status !== 'cancelled',
+      );
+      if (!existingTask) {
+        const dlvId = `dlv-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+        db.deliveryTasks.unshift({
+          id: dlvId,
+          tenantId: tenantId!,
+          deliveryNumber: nextDocumentNumber(db.docSequences, tenantId!, 'DLV'),
+          dispatchId: dsp.id,
+          dispatchNumber: dsp.dispatchNumber,
+          shipmentNumber: dsp.shipmentNumber,
+          challanNumber: dsp.challanNumber,
+          salesOrderId: dsp.salesOrderId,
+          orderNumber: dsp.orderNumber,
+          customerId: dsp.customerId,
+          customerName: dsp.customerName,
+          deliveryAddress: dsp.deliveryAddress,
+          warehouseId: dsp.warehouseId,
+          warehouseName: dsp.warehouseName,
+          assignedEmployeeId: dsp.deliveryEmployeeId,
+          assignedEmployeeName: dsp.deliveryEmployeeName,
+          transporterName: dsp.transporterName,
+          vehicleNumber: dsp.vehicleNumber,
+          trackingReference: dsp.trackingReference || dsp.shipmentNumber,
+          scheduledDate: dsp.dispatchDate,
+          attemptCount: 0,
+          status: dsp.deliveryEmployeeId ? 'assigned' : 'pending_assignment',
+          items: dsp.items.map((i) => ({
+            salesOrderItemId: i.salesOrderItemId,
+            productId: i.productId,
+            productName: i.productName,
+            sku: i.sku,
+            unitName: i.unitName,
+            dispatchedQuantity: i.dispatchQuantity,
+            deliveredQuantity: 0,
+            remainingQuantity: i.dispatchQuantity,
+          })),
+          checkpoints: [
+            {
+              id: `trk-${Date.now()}`,
+              tenantId: tenantId!,
+              deliveryId: dlvId,
+              dispatchId: dsp.id,
+              shipmentNumber: dsp.shipmentNumber,
+              status: 'dispatched',
+              checkpointLocation: dsp.warehouseName,
+              notes: `Shipment dispatched (${dsp.totalDispatchQuantity} units).`,
+              actorName: user.fullName,
+              timestamp: nowIso,
+            },
+          ],
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+      } else {
+        existingTask.checkpoints.push({
+          id: `trk-${Date.now()}`,
+          tenantId: tenantId!,
+          deliveryId: existingTask.id,
+          dispatchId: dsp.id,
+          shipmentNumber: dsp.shipmentNumber,
+          status: 'dispatched',
+          checkpointLocation: dsp.warehouseName,
+          notes: `Shipment ${dsp.shipmentNumber} departed warehouse.`,
+          actorName: user.fullName,
+          timestamp: nowIso,
+        });
+        existingTask.updatedAt = nowIso;
+      }
+
+      emitDomainEvent(db, {
+        tenantId: tenantId!,
+        eventType: 'order.dispatched',
+        entityType: 'dispatch',
+        entityId: dsp.id,
+        entityNumber: dsp.shipmentNumber,
+        actorUserId: user.id,
+        actorName: user.fullName,
+        dedupeKey: 'dispatched',
+        payload: {
+          customerId: dsp.customerId,
+          customerName: dsp.customerName,
+          salesOrderId: dsp.salesOrderId,
+          orderNumber: dsp.orderNumber,
+          shipmentNumber: dsp.shipmentNumber,
+          trackingReference: dsp.trackingReference || dsp.shipmentNumber,
+        },
+        nowIso,
+      });
+
       return { matched: true, data: dsp };
     }
 
@@ -655,6 +748,40 @@ export function handleFulfilmentMockRoute(
       dsp.status = 'delivered';
       dsp.deliveredAt = nowIso;
       dsp.updatedAt = nowIso;
+
+      const linkedTask = db.deliveryTasks.find(
+        (t) => t.tenantId === tenantId && t.dispatchId === dsp.id && t.status !== 'cancelled',
+      );
+      if (linkedTask && linkedTask.status !== 'delivered') {
+        linkedTask.status = 'delivered';
+        linkedTask.completedAt = nowIso;
+        linkedTask.updatedAt = nowIso;
+        linkedTask.items.forEach((line) => {
+          line.deliveredQuantity = line.dispatchedQuantity;
+          line.remainingQuantity = 0;
+        });
+        linkedTask.checkpoints.push({
+          id: `trk-${Date.now()}`,
+          tenantId: tenantId!,
+          deliveryId: linkedTask.id,
+          dispatchId: dsp.id,
+          shipmentNumber: dsp.shipmentNumber,
+          status: 'delivered',
+          checkpointLocation: `${dsp.deliveryAddress.addressLine1}, ${dsp.deliveryAddress.city}`,
+          notes: `Marked delivered via Fulfilment Shipments by ${user.fullName}.`,
+          actorName: user.fullName,
+          timestamp: nowIso,
+        });
+        if (linkedTask.routeId) {
+          const rte = db.deliveryRoutes.find((r) => r.id === linkedTask.routeId && r.tenantId === tenantId);
+          if (rte) {
+            rte.completedStops = db.deliveryTasks.filter(
+              (t) => rte.deliveryIds.includes(t.id) && t.status === 'delivered',
+            ).length;
+            if (rte.completedStops >= rte.deliveryIds.length) rte.status = 'completed';
+          }
+        }
+      }
 
       if (so) {
         const allDelivered =
@@ -677,6 +804,26 @@ export function handleFulfilmentMockRoute(
         }
         so.updatedAt = nowIso;
       }
+
+      emitDomainEvent(db, {
+        tenantId: tenantId!,
+        eventType: 'delivery.completed',
+        entityType: 'delivery',
+        entityId: linkedTask?.id ?? dsp.id,
+        entityNumber: linkedTask?.deliveryNumber ?? dsp.shipmentNumber,
+        actorUserId: user.id,
+        actorName: user.fullName,
+        dedupeKey: 'completed',
+        payload: {
+          customerId: dsp.customerId,
+          customerName: dsp.customerName,
+          salesOrderId: dsp.salesOrderId,
+          orderNumber: dsp.orderNumber,
+          shipmentNumber: dsp.shipmentNumber,
+          recipientName: linkedTask?.proof?.recipientName ?? dsp.customerName,
+        },
+        nowIso,
+      });
 
       return { matched: true, data: dsp };
     }
