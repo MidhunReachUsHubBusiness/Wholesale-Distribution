@@ -1,17 +1,24 @@
 import * as React from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Menu, PanelLeftClose, PanelLeftOpen, ShieldAlert, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, ShieldAlert, X } from 'lucide-react';
 import { Breadcrumbs, type BreadcrumbItem } from '@/components/common/Breadcrumbs';
 import { Logo } from '@/components/common/Logo';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
 import { BusinessSwitcher } from '@/components/layout/BusinessSwitcher';
 import { NotificationMenu } from '@/components/layout/NotificationMenu';
 import { UserMenu } from '@/components/layout/UserMenu';
-import { ROUTE_BREADCRUMBS, WORKSPACE_NAV_GROUPS } from '@/config/navigation';
+import { ROUTE_BREADCRUMBS, WORKSPACE_NAV_GROUPS, type NavItemConfig } from '@/config/navigation';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import { usePermission } from '@/features/permissions/hooks/usePermission';
 import { useTenant } from '@/features/tenants/hooks/useTenant';
 import { cn } from '@/utils/cn';
+
+function isNavItemActive(pathname: string, item: NavItemConfig): boolean {
+  if (pathname === item.path) return true;
+  if (item.children?.some((c) => pathname === c.path)) return true;
+  if (item.matchPaths?.some((prefix) => pathname.startsWith(prefix))) return true;
+  return false;
+}
 
 export const WorkspaceLayout: React.FC = () => {
   const location = useLocation();
@@ -21,6 +28,7 @@ export const WorkspaceLayout: React.FC = () => {
 
   const [collapsed, setCollapsed] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({});
 
   React.useEffect(() => {
     setMobileOpen(false);
@@ -29,12 +37,41 @@ export const WorkspaceLayout: React.FC = () => {
   const visibleGroups = React.useMemo(() => {
     return WORKSPACE_NAV_GROUPS.map((group) => ({
       ...group,
-      items: group.items.filter((item) => {
-        if (!item.requiredPermissions || item.requiredPermissions.length === 0) return true;
-        return canAny(item.requiredPermissions);
-      }),
+      items: group.items
+        .map((item) => {
+          const visibleChildren = item.children?.filter((child) => {
+            if (!child.requiredPermissions || child.requiredPermissions.length === 0) return true;
+            return canAny(child.requiredPermissions);
+          });
+          return {
+            ...item,
+            children: visibleChildren,
+          };
+        })
+        .filter((item) => {
+          if (item.children && item.children.length === 0) return false;
+          if (!item.requiredPermissions || item.requiredPermissions.length === 0) return true;
+          return canAny(item.requiredPermissions);
+        }),
     })).filter((group) => group.items.length > 0);
   }, [canAny]);
+
+  // Auto-expand the parent item containing the active route
+  React.useEffect(() => {
+    const nextExpanded: Record<string, boolean> = {};
+    for (const group of visibleGroups) {
+      for (const item of group.items) {
+        if (item.children && isNavItemActive(location.pathname, item)) {
+          nextExpanded[item.id] = true;
+        }
+      }
+    }
+    setExpandedGroups((prev) => ({ ...prev, ...nextExpanded }));
+  }, [location.pathname, visibleGroups]);
+
+  const toggleExpanded = (id: string) => {
+    setExpandedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const breadcrumbs = React.useMemo<BreadcrumbItem[]>(() => {
     const items: BreadcrumbItem[] = [
@@ -46,7 +83,23 @@ export const WorkspaceLayout: React.FC = () => {
         items.push({ label: meta.group });
       }
       items.push({ label: meta.label });
+      return items;
     }
+
+    if (location.pathname.startsWith('/app/products/')) {
+      items.push({ label: 'Products', href: '/app/products' });
+      items.push({ label: location.pathname.endsWith('/edit') ? 'Edit Product' : 'Product Details' });
+    } else if (location.pathname.startsWith('/app/suppliers/')) {
+      items.push({ label: 'Suppliers', href: '/app/suppliers' });
+      items.push({ label: location.pathname.endsWith('/edit') ? 'Edit Supplier' : 'Supplier Details' });
+    } else if (location.pathname.startsWith('/app/customers/')) {
+      items.push({ label: 'Customers', href: '/app/customers' });
+      items.push({ label: location.pathname.endsWith('/edit') ? 'Edit Customer' : 'Customer Details' });
+    } else if (location.pathname.startsWith('/app/warehouses/')) {
+      items.push({ label: 'Warehouses', href: '/app/warehouses' });
+      items.push({ label: location.pathname.endsWith('/edit') ? 'Edit Warehouse' : 'Warehouse Details' });
+    }
+
     return items;
   }, [activeMembership?.tenantName, location.pathname]);
 
@@ -84,8 +137,60 @@ export const WorkspaceLayout: React.FC = () => {
             <ul className="space-y-0.5">
               {group.items.map((item) => {
                 const Icon = item.icon;
-                const extraMatched =
-                  item.matchPaths?.some((prefix) => location.pathname.startsWith(prefix)) ?? false;
+                const hasChildren = Boolean(item.children && item.children.length > 0);
+                const parentActive = isNavItemActive(location.pathname, item);
+                const isOpen = Boolean(expandedGroups[item.id]);
+
+                if (hasChildren && !isCollapsed) {
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(item.id)}
+                        aria-expanded={isOpen}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors cursor-pointer',
+                          parentActive
+                            ? 'bg-slate-100 text-slate-900 dark:bg-zinc-800/80 dark:text-zinc-100'
+                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-100',
+                        )}
+                      >
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {isOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        )}
+                      </button>
+
+                      {isOpen && item.children && (
+                        <ul className="mt-0.5 ml-4 space-y-0.5 border-l border-slate-200 pl-2.5 dark:border-zinc-800">
+                          {item.children.map((child) => (
+                            <li key={child.id}>
+                              <NavLink
+                                to={child.path}
+                                end
+                                className={({ isActive }) =>
+                                  cn(
+                                    'block rounded-md px-2.5 py-1.5 text-xs transition-colors',
+                                    isActive
+                                      ? 'bg-slate-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900'
+                                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800/70 dark:hover:text-zinc-100',
+                                  )
+                                }
+                              >
+                                {child.label}
+                              </NavLink>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  );
+                }
 
                 return (
                   <li key={item.id}>
@@ -96,7 +201,7 @@ export const WorkspaceLayout: React.FC = () => {
                         cn(
                           'flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors',
                           isCollapsed && 'justify-center px-2',
-                          isActive || extraMatched
+                          isActive || parentActive
                             ? 'bg-slate-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
                             : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-400 dark:hover:bg-zinc-800/80 dark:hover:text-zinc-100',
                         )
@@ -117,10 +222,10 @@ export const WorkspaceLayout: React.FC = () => {
         <div className="border-t border-slate-200 p-3 dark:border-zinc-800">
           <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-950/60">
             <p className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
-              Phase 1 Foundation
+              Phase 2 Operations Active
             </p>
             <p className="mt-0.5 text-[10px] leading-relaxed text-slate-500 dark:text-zinc-500">
-              ERP modules (Sales, Inventory, Finance, Logistics) plug into this registry in Phase 2.
+              Products, Suppliers, Customers, Warehouses &amp; Inventory connected to tenant RBAC.
             </p>
           </div>
         </div>

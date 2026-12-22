@@ -35,6 +35,23 @@ export function formatDateTime(isoDate: string | null | undefined): string {
   });
 }
 
+export function formatCurrency(amount: number, currency = 'INR'): string {
+  const locale = currency === 'INR' ? 'en-IN' : 'en-US';
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency,
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return `${currency} ${amount.toFixed(2)}`;
+  }
+}
+
+export function formatNumber(value: number): string {
+  return new Intl.NumberFormat('en-IN').format(value);
+}
+
 export function getInitials(name: string | null | undefined): string {
   if (!name) return 'U';
   const parts = name.trim().split(/\s+/).filter(Boolean);

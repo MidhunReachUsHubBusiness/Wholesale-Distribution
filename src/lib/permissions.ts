@@ -1,4 +1,13 @@
-export type PermissionCategoryId = 'business' | 'employees' | 'roles' | 'settings';
+export type PermissionCategoryId =
+  | 'business'
+  | 'employees'
+  | 'roles'
+  | 'settings'
+  | 'products'
+  | 'suppliers'
+  | 'customers'
+  | 'warehouses'
+  | 'inventory';
 
 export type PermissionAction = 'view' | 'create' | 'update' | 'delete' | 'manage';
 
@@ -23,7 +32,34 @@ export type PermissionCode =
   | 'roles.delete'
   | 'roles.assign_permissions'
   | 'settings.view'
-  | 'settings.update';
+  | 'settings.update'
+  | 'products.view'
+  | 'products.create'
+  | 'products.update'
+  | 'products.delete'
+  | 'products.export'
+  | 'suppliers.view'
+  | 'suppliers.create'
+  | 'suppliers.update'
+  | 'suppliers.delete'
+  | 'suppliers.export'
+  | 'customers.view'
+  | 'customers.create'
+  | 'customers.update'
+  | 'customers.delete'
+  | 'customers.export'
+  | 'warehouses.view'
+  | 'warehouses.create'
+  | 'warehouses.update'
+  | 'warehouses.delete'
+  | 'warehouses.manage_locations'
+  | 'inventory.view'
+  | 'inventory.adjust'
+  | 'inventory.transfer'
+  | 'inventory.approve_transfer'
+  | 'inventory.view_movements'
+  | 'inventory.manage_batches'
+  | 'inventory.create_requisition';
 
 export interface PermissionActionDefinition {
   code: PermissionCode;
@@ -66,6 +102,31 @@ export const PERMISSION_CATEGORIES: PermissionCategoryMeta[] = [
     id: 'settings',
     label: 'Settings',
     description: 'General, regional, tax, and notification preferences.',
+  },
+  {
+    id: 'products',
+    label: 'Products',
+    description: 'Product catalogue, categories, brands, units, and SKU exports.',
+  },
+  {
+    id: 'suppliers',
+    label: 'Suppliers',
+    description: 'Vendor directory, supplier-product pricing, and exports.',
+  },
+  {
+    id: 'customers',
+    label: 'Customers',
+    description: 'Retailer/dealer accounts, customer groups, and pricing rules.',
+  },
+  {
+    id: 'warehouses',
+    label: 'Warehouses',
+    description: 'Warehouse setup, staff assignments, and storage location trees.',
+  },
+  {
+    id: 'inventory',
+    label: 'Inventory',
+    description: 'Stock overview, movements, adjustments, transfers, and batch tracking.',
   },
 ];
 
@@ -241,6 +302,216 @@ export const PERMISSION_MATRIX_ROWS: PermissionResourceRow[] = [
         action: 'update',
         label: 'Edit Settings',
         description: 'Save changes to business configuration.',
+      },
+    },
+  },
+  {
+    id: 'product_catalogue',
+    category: 'products',
+    name: 'Product Catalogue',
+    description: 'Products, variants, categories, brands, units, and CSV exports.',
+    actions: {
+      view: {
+        code: 'products.view',
+        action: 'view',
+        label: 'View Products',
+        description: 'View product listings, categories, brands, and units.',
+      },
+      create: {
+        code: 'products.create',
+        action: 'create',
+        label: 'Create Products',
+        description: 'Add new products, categories, brands, and units.',
+      },
+      update: {
+        code: 'products.update',
+        action: 'update',
+        label: 'Edit Products',
+        description: 'Update product details, variants, pricing, and status.',
+      },
+      delete: {
+        code: 'products.delete',
+        action: 'delete',
+        label: 'Delete Products',
+        description: 'Delete or archive products, categories, and brands.',
+      },
+      manage: {
+        code: 'products.export',
+        action: 'manage',
+        label: 'Export Products',
+        description: 'Export product catalogue to CSV.',
+      },
+    },
+  },
+  {
+    id: 'supplier_directory',
+    category: 'suppliers',
+    name: 'Supplier Directory',
+    description: 'Supplier accounts, tax/payment profiles, and product links.',
+    actions: {
+      view: {
+        code: 'suppliers.view',
+        action: 'view',
+        label: 'View Suppliers',
+        description: 'View supplier list and supplied product mappings.',
+      },
+      create: {
+        code: 'suppliers.create',
+        action: 'create',
+        label: 'Create Suppliers',
+        description: 'Onboard new wholesale suppliers.',
+      },
+      update: {
+        code: 'suppliers.update',
+        action: 'update',
+        label: 'Edit Suppliers',
+        description: 'Update supplier profiles and product pricing links.',
+      },
+      delete: {
+        code: 'suppliers.delete',
+        action: 'delete',
+        label: 'Delete Suppliers',
+        description: 'Deactivate or remove suppliers.',
+      },
+      manage: {
+        code: 'suppliers.export',
+        action: 'manage',
+        label: 'Export Suppliers',
+        description: 'Export suppliers directory to CSV.',
+      },
+    },
+  },
+  {
+    id: 'customer_accounts',
+    category: 'customers',
+    name: 'Customer Accounts & Groups',
+    description: 'B2B customers, groups, credit limits, and custom pricing rules.',
+    actions: {
+      view: {
+        code: 'customers.view',
+        action: 'view',
+        label: 'View Customers',
+        description: 'View customers, groups, and pricing profiles.',
+      },
+      create: {
+        code: 'customers.create',
+        action: 'create',
+        label: 'Create Customers',
+        description: 'Add new customers and customer groups.',
+      },
+      update: {
+        code: 'customers.update',
+        action: 'update',
+        label: 'Edit Customers',
+        description: 'Update customer terms, groups, and product discounts.',
+      },
+      delete: {
+        code: 'customers.delete',
+        action: 'delete',
+        label: 'Delete Customers',
+        description: 'Remove or deactivate customers.',
+      },
+      manage: {
+        code: 'customers.export',
+        action: 'manage',
+        label: 'Export Customers',
+        description: 'Export customer list to CSV.',
+      },
+    },
+  },
+  {
+    id: 'warehouse_ops',
+    category: 'warehouses',
+    name: 'Warehouses & Locations',
+    description: 'Distribution facilities and Zone/Rack/Shelf/Bin hierarchies.',
+    actions: {
+      view: {
+        code: 'warehouses.view',
+        action: 'view',
+        label: 'View Warehouses',
+        description: 'View warehouses, storage trees, and assigned staff.',
+      },
+      create: {
+        code: 'warehouses.create',
+        action: 'create',
+        label: 'Create Warehouses',
+        description: 'Create new warehouse facilities.',
+      },
+      update: {
+        code: 'warehouses.update',
+        action: 'update',
+        label: 'Edit Warehouses',
+        description: 'Modify warehouse details and staff assignments.',
+      },
+      delete: {
+        code: 'warehouses.delete',
+        action: 'delete',
+        label: 'Delete Warehouses',
+        description: 'Deactivate or delete warehouses.',
+      },
+      manage: {
+        code: 'warehouses.manage_locations',
+        action: 'manage',
+        label: 'Manage Storage Locations',
+        description: 'Create, edit, and toggle Zone/Rack/Shelf/Bin nodes.',
+      },
+    },
+  },
+  {
+    id: 'inventory_stock',
+    category: 'inventory',
+    name: 'Stock, Movements & Requisitions',
+    description: 'Warehouse stock visibility, movement ledger, adjustments, and alerts.',
+    actions: {
+      view: {
+        code: 'inventory.view',
+        action: 'view',
+        label: 'View Inventory',
+        description: 'View stock overview and low-stock monitoring.',
+      },
+      create: {
+        code: 'inventory.view_movements',
+        action: 'create',
+        label: 'View Stock Movements',
+        description: 'Inspect append-only stock movement audit history.',
+      },
+      update: {
+        code: 'inventory.adjust',
+        action: 'update',
+        label: 'Adjust Stock',
+        description: 'Apply physical stock corrections and damage adjustments.',
+      },
+      manage: {
+        code: 'inventory.create_requisition',
+        action: 'manage',
+        label: 'Create Purchase Requisition',
+        description: 'Raise mock purchase requisitions from low stock alerts.',
+      },
+    },
+  },
+  {
+    id: 'inventory_transfers_batches',
+    category: 'inventory',
+    name: 'Transfers & Batch Expiry',
+    description: 'Inter-warehouse transfer workflows and batch/expiry tracking.',
+    actions: {
+      create: {
+        code: 'inventory.transfer',
+        action: 'create',
+        label: 'Initiate Stock Transfers',
+        description: 'Create draft/pending inter-warehouse stock transfers.',
+      },
+      update: {
+        code: 'inventory.approve_transfer',
+        action: 'update',
+        label: 'Approve & Complete Transfers',
+        description: 'Approve, dispatch, and complete inter-warehouse transfers.',
+      },
+      manage: {
+        code: 'inventory.manage_batches',
+        action: 'manage',
+        label: 'Manage Batches & Expiry',
+        description: 'Track and manage lot/batch numbers and expiry thresholds.',
       },
     },
   },

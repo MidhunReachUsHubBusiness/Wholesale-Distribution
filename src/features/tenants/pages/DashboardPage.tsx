@@ -2,13 +2,18 @@ import * as React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
+  Boxes,
   Building2,
   CheckCircle2,
   Mail,
   MapPin,
+  Package,
   Settings,
   ShieldCheck,
+  Store,
+  Truck,
   Users,
+  Warehouse,
 } from 'lucide-react';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatCard } from '@/components/common/StatCard';
@@ -30,7 +35,49 @@ export const DashboardPage: React.FC = () => {
 
   const justOnboarded = (location.state as { justOnboarded?: boolean } | null)?.justOnboarded;
 
-  const quickLinks = React.useMemo(
+  const operationsLinks = React.useMemo(
+    () =>
+      [
+        {
+          title: 'Product Catalogue',
+          description: 'Manage SKUs, multi-unit conversions, GST rates, and variants.',
+          path: '/app/products',
+          icon: Package,
+          allowed: can('products.view'),
+        },
+        {
+          title: 'Inventory Stock Overview',
+          description: 'Warehouse stock balances, adjustments, transfers, and low stock.',
+          path: '/app/inventory',
+          icon: Boxes,
+          allowed: can('inventory.view'),
+        },
+        {
+          title: 'Warehouses & Bins',
+          description: 'Manage facilities and Zone → Rack → Shelf → Bin layouts.',
+          path: '/app/warehouses',
+          icon: Warehouse,
+          allowed: can('warehouses.view'),
+        },
+        {
+          title: 'Suppliers',
+          description: 'Vendors, payment terms, and supplier-product pricing links.',
+          path: '/app/suppliers',
+          icon: Truck,
+          allowed: can('suppliers.view'),
+        },
+        {
+          title: 'Customers & Groups',
+          description: 'B2B retailers, credit limits, groups, and product discounts.',
+          path: '/app/customers',
+          icon: Store,
+          allowed: can('customers.view'),
+        },
+      ].filter((item) => item.allowed),
+    [can],
+  );
+
+  const adminLinks = React.useMemo(
     () =>
       [
         {
@@ -56,7 +103,7 @@ export const DashboardPage: React.FC = () => {
         },
         {
           title: 'Branches & Locations',
-          description: 'Maintain head office and regional distribution branch details.',
+          description: 'Maintain head office and regional branch offices.',
           path: '/app/business/branches',
           icon: MapPin,
           allowed: can('branches.view'),
@@ -114,7 +161,7 @@ export const DashboardPage: React.FC = () => {
         description={
           activeTenant
             ? `${activeTenant.name} · ${activeTenant.category}`
-            : 'Workspace overview and Phase 1 administration'
+            : 'Workspace overview and business operations'
         }
         badge={
           activeMembership ? (
@@ -162,42 +209,83 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Quick Module Links */}
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>Phase 1 Modules</CardTitle>
-            <CardDescription>
-              Modules available for your current role in {activeTenant?.name}.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {quickLinks.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  className="group flex items-start justify-between gap-3 rounded-lg border border-slate-200 p-3.5 transition-colors hover:border-indigo-300 hover:bg-slate-50/70 dark:border-zinc-800 dark:hover:border-indigo-700 dark:hover:bg-zinc-800/40"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 dark:border-zinc-800 dark:bg-zinc-800 dark:text-zinc-300">
-                      <Icon className="h-4 w-4" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
-                        {item.title}
-                      </p>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400">
-                        {item.description}
-                      </p>
-                    </div>
-                  </div>
-                  <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 dark:text-zinc-500" />
-                </Link>
-              );
-            })}
-          </CardContent>
-        </Card>
+        <div className="space-y-6 lg:col-span-2">
+          {operationsLinks.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Business Operations Modules</CardTitle>
+                <CardDescription>
+                  Phase 2 catalogue, partner, warehouse, and inventory operations enabled for your role.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {operationsLinks.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      className="group flex items-start justify-between gap-3 rounded-lg border border-slate-200 p-3.5 transition-colors hover:border-indigo-300 hover:bg-slate-50/70 dark:border-zinc-800 dark:hover:border-indigo-700 dark:hover:bg-zinc-800/40"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 dark:border-zinc-800 dark:bg-zinc-800 dark:text-zinc-300">
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                            {item.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400">
+                            {item.description}
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 dark:text-zinc-500" />
+                    </Link>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          )}
+
+          {adminLinks.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Administration &amp; Governance</CardTitle>
+                <CardDescription>
+                  Team management, access permissions, branches, and tenant settings.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {adminLinks.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      className="group flex items-start justify-between gap-3 rounded-lg border border-slate-200 p-3.5 transition-colors hover:border-indigo-300 hover:bg-slate-50/70 dark:border-zinc-800 dark:hover:border-indigo-700 dark:hover:bg-zinc-800/40"
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 dark:border-zinc-800 dark:bg-zinc-800 dark:text-zinc-300">
+                          <Icon className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                            {item.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-zinc-400">
+                            {item.description}
+                          </p>
+                        </div>
+                      </div>
+                      <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform group-hover:translate-x-0.5 dark:text-zinc-500" />
+                    </Link>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          )}
+        </div>
 
         {/* Active Business Summary & Onboarding Readiness */}
         <div className="space-y-6">
@@ -245,7 +333,7 @@ export const DashboardPage: React.FC = () => {
           <Card>
             <CardHeader>
               <CardTitle>Workspace Readiness</CardTitle>
-              <CardDescription>Foundation setup prior to ERP rollouts.</CardDescription>
+              <CardDescription>Foundation setup prior to order &amp; billing rollouts.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2.5">
               {checklist.map((item) => (

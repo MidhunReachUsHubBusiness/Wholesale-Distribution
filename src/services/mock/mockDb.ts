@@ -11,6 +11,10 @@ import type { Role } from '@/types/rbac';
 import type { BusinessSettings } from '@/types/settings';
 import type { PlatformSettings, SubscriptionPlanOverview } from '@/types/superAdmin';
 import type { Branch, Tenant, UserBusinessMembership } from '@/types/tenant';
+import {
+  createPhase2SeedData,
+  type Phase2DatabaseSlice,
+} from './phase2Seed';
 
 export interface MockCredentialRecord {
   userId: string;
@@ -18,7 +22,7 @@ export interface MockCredentialRecord {
   password: string;
 }
 
-export interface MockDatabaseState {
+export interface MockDatabaseState extends Phase2DatabaseSlice {
   users: User[];
   credentials: MockCredentialRecord[];
   activeUserId: string | null;
@@ -56,7 +60,7 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
       id: `role-${tenantId}-manager`,
       tenantId,
       name: 'Business Manager',
-      description: 'Manages daily branch operations, team members, invitations, and settings.',
+      description: 'Manages daily branch operations, team members, catalogue, partners, warehouses, and inventory.',
       isSystem: true,
       isOwnerRole: false,
       permissions: [
@@ -76,6 +80,32 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'roles.view',
         'settings.view',
         'settings.update',
+        'products.view',
+        'products.create',
+        'products.update',
+        'products.delete',
+        'products.export',
+        'suppliers.view',
+        'suppliers.create',
+        'suppliers.update',
+        'suppliers.delete',
+        'suppliers.export',
+        'customers.view',
+        'customers.create',
+        'customers.update',
+        'customers.delete',
+        'customers.export',
+        'warehouses.view',
+        'warehouses.create',
+        'warehouses.update',
+        'warehouses.manage_locations',
+        'inventory.view',
+        'inventory.adjust',
+        'inventory.transfer',
+        'inventory.approve_transfer',
+        'inventory.view_movements',
+        'inventory.manage_batches',
+        'inventory.create_requisition',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -85,10 +115,21 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
       id: `role-${tenantId}-sales`,
       tenantId,
       name: 'Sales Executive',
-      description: 'Handles B2B wholesale accounts, field orders, and branch coordination.',
+      description: 'Handles product catalogue, B2B customer accounts, pricing levels, and stock availability.',
       isSystem: true,
       isOwnerRole: false,
-      permissions: ['business.view', 'branches.view', 'employees.view'],
+      permissions: [
+        'business.view',
+        'branches.view',
+        'employees.view',
+        'products.view',
+        'products.export',
+        'customers.view',
+        'customers.create',
+        'customers.update',
+        'customers.export',
+        'inventory.view',
+      ],
       employeeCount: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -97,10 +138,26 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
       id: `role-${tenantId}-purchase`,
       tenantId,
       name: 'Purchase Manager',
-      description: 'Oversees supplier procurement, vendor coordination, and replenishment.',
+      description: 'Oversees supplier procurement, product-supplier pricing, and low-stock requisitions.',
       isSystem: true,
       isOwnerRole: false,
-      permissions: ['business.view', 'branches.view', 'employees.view'],
+      permissions: [
+        'business.view',
+        'branches.view',
+        'employees.view',
+        'products.view',
+        'products.create',
+        'products.update',
+        'products.export',
+        'suppliers.view',
+        'suppliers.create',
+        'suppliers.update',
+        'suppliers.export',
+        'warehouses.view',
+        'inventory.view',
+        'inventory.view_movements',
+        'inventory.create_requisition',
+      ],
       employeeCount: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -109,10 +166,28 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
       id: `role-${tenantId}-warehouse`,
       tenantId,
       name: 'Warehouse Manager',
-      description: 'Directs depot operations, stock staging, and branch dispatch readiness.',
+      description: 'Directs warehouses, storage locations, stock adjustments, inter-warehouse transfers, and batches.',
       isSystem: true,
       isOwnerRole: false,
-      permissions: ['business.view', 'branches.view', 'branches.manage', 'employees.view'],
+      permissions: [
+        'business.view',
+        'branches.view',
+        'branches.manage',
+        'employees.view',
+        'products.view',
+        'suppliers.view',
+        'warehouses.view',
+        'warehouses.create',
+        'warehouses.update',
+        'warehouses.manage_locations',
+        'inventory.view',
+        'inventory.adjust',
+        'inventory.transfer',
+        'inventory.approve_transfer',
+        'inventory.view_movements',
+        'inventory.manage_batches',
+        'inventory.create_requisition',
+      ],
       employeeCount: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -121,10 +196,23 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
       id: `role-${tenantId}-accountant`,
       tenantId,
       name: 'Accountant',
-      description: 'Manages tax compliance, financial year settings, and wholesale ledgers.',
+      description: 'Audits product pricing, supplier/customer balances, tax registration, and stock movements.',
       isSystem: true,
       isOwnerRole: false,
-      permissions: ['business.view', 'branches.view', 'employees.view', 'settings.view'],
+      permissions: [
+        'business.view',
+        'branches.view',
+        'employees.view',
+        'settings.view',
+        'products.view',
+        'products.export',
+        'suppliers.view',
+        'suppliers.export',
+        'customers.view',
+        'customers.export',
+        'inventory.view',
+        'inventory.view_movements',
+      ],
       employeeCount: 0,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -886,6 +974,7 @@ function createInitialState(): MockDatabaseState {
     notifications,
     platformSettings,
     subscriptionPlans,
+    ...createPhase2SeedData(),
   };
 }
 
@@ -929,6 +1018,42 @@ export function recomputeDerivedCounts(db: MockDatabaseState): void {
   for (const tenant of db.tenants) {
     tenant.employeeCount = db.employees.filter((e) => e.tenantId === tenant.id).length;
     tenant.branchCount = db.branches.filter((b) => b.tenantId === tenant.id).length;
+  }
+
+  for (const cat of db.categories) {
+    cat.productCount = db.products.filter(
+      (p) => p.tenantId === cat.tenantId && (p.categoryId === cat.id || p.subcategoryId === cat.id),
+    ).length;
+  }
+
+  for (const brand of db.brands) {
+    brand.productCount = db.products.filter(
+      (p) => p.tenantId === brand.tenantId && p.brandId === brand.id,
+    ).length;
+  }
+
+  for (const sup of db.suppliers) {
+    sup.suppliedProductCount = db.supplierProducts.filter(
+      (sp) => sp.tenantId === sup.tenantId && sp.supplierId === sup.id,
+    ).length;
+  }
+
+  for (const grp of db.customerGroups) {
+    grp.customerCount = db.customers.filter(
+      (c) => c.tenantId === grp.tenantId && c.groupId === grp.id,
+    ).length;
+  }
+
+  for (const wh of db.warehouses) {
+    wh.locationCount = db.storageLocations.filter(
+      (l) => l.tenantId === wh.tenantId && l.warehouseId === wh.id,
+    ).length;
+    const trackedIds = new Set(
+      db.inventoryStocks
+        .filter((s) => s.tenantId === wh.tenantId && s.warehouseId === wh.id)
+        .map((s) => s.productId),
+    );
+    wh.trackedProductCount = trackedIds.size;
   }
 }
 

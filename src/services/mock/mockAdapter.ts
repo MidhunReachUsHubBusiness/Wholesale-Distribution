@@ -42,6 +42,8 @@ import {
   recomputeDerivedCounts,
   setMockActiveUserId,
 } from './mockDb';
+import { handlePhase2MockRoute } from './phase2Handlers';
+import { buildDefaultUnitsForTenant } from './phase2Seed';
 
 function delay(ms = 180): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -73,7 +75,7 @@ function parseBody<T>(data: unknown): T {
   if (typeof data === 'string') {
     return JSON.parse(data) as T;
   }
-  return (data ?? {}) as T;
+  return structuredClone((data ?? {}) as T);
 }
 
 function requireAuthUser(config: InternalAxiosRequestConfig): User {
@@ -140,6 +142,11 @@ function requirePlatformAdmin(config: InternalAxiosRequestConfig, user: User) {
 }
 
 export async function mockApiAdapter(config: InternalAxiosRequestConfig): Promise<unknown> {
+  const result = await routeMockRequest(config);
+  return structuredClone(result);
+}
+
+async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unknown> {
   await delay(160);
 
   const db = getMockDb();
@@ -431,6 +438,7 @@ export async function mockApiAdapter(config: InternalAxiosRequestConfig): Promis
 
     db.tenants.push(newTenant);
     db.roles.push(...seededRoles);
+    db.units.push(...buildDefaultUnitsForTenant(tenantId, nowIso));
     db.branches.push(headBranch);
     db.employees.push({
       id: `emp-${Date.now()}`,
@@ -1272,6 +1280,21 @@ export async function mockApiAdapter(config: InternalAxiosRequestConfig): Promis
       db.platformSettings = { ...body };
       return { ...db.platformSettings };
     }
+  }
+
+  const phase2Result = handlePhase2MockRoute({
+    config,
+    path,
+    method,
+    query,
+    params,
+    parseBody,
+    makeError: makeAxiosError,
+    requireAuthUser,
+    requireTenantMembership,
+  });
+  if (phase2Result.matched) {
+    return phase2Result.data;
   }
 
   throw makeAxiosError(config, 404, 'MOCK_ENDPOINT_NOT_FOUND', `Unhandled mock route: ${method} ${path}`);

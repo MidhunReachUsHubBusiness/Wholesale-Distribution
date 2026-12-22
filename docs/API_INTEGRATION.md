@@ -174,3 +174,107 @@ All `/platform/*` endpoints must enforce `user.is_platform_admin === True` (Djan
 4. Connect Celery/SMTP/SES background worker for email verification codes, password reset emails, and employee invitation links.
 5. Add object storage (S3/R2) pre-signed upload endpoint for business logos and user profile avatars instead of base64 data URLs.
 6. Implement audit logging on role mutations, employee deactivation, and tenant suspension.
+
+
+---
+
+# Phase 2 — Business Operations API Integration Contracts
+
+All Phase 2 business operation endpoints are strictly tenant-scoped under `/api/v1/tenants/{tenant_id}/...`, enforce `X-Tenant-ID`, validate active tenant membership, and require the module-level RBAC permission listed below.
+
+---
+
+## 9. Product Management Endpoints (`productService`)
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/products/` | `products.view` | Query: `search`, `categoryId`, `brandId`, `status`, `stockFilter`, `sortBy`, `page`, `pageSize` | `PaginatedResponse<Product>` |
+| `POST` | `/tenants/{tenant_id}/products/` | `products.create` | `CreateProductPayload` (unique `sku` & optional `barcode` per tenant, optional `openingStock` + `openingWarehouseId`) | `Product` |
+| `GET` | `/tenants/{tenant_id}/products/{product_id}/` | `products.view` | `—` | `Product` (with derived `totalAvailableStock`) |
+| `PATCH` | `/tenants/{tenant_id}/products/{product_id}/` | `products.update` | `UpdateProductPayload` | `Product` |
+| `DELETE` | `/tenants/{tenant_id}/products/{product_id}/` | `products.delete` | `—` (Blocked if active warehouse stock > 0) | `{ success: true }` |
+| `POST` | `/tenants/{tenant_id}/products/bulk-status/` | `products.update` | `{ productIds: string[], status: "active" \| "inactive" \| "archived" }` | `{ updatedCount: number }` |
+| `GET` | `/tenants/{tenant_id}/products/{product_id}/suppliers/` | `products.view` | `—` | `SupplierProductLink[]` |
+| `GET` | `/tenants/{tenant_id}/products/{product_id}/activity/` | `products.view` | `—` | `ProductActivity[]` |
+| `GET` | `/tenants/{tenant_id}/categories/` | `products.view` | `—` | `ProductCategory[]` |
+| `POST` | `/tenants/{tenant_id}/categories/` | `products.create` | `{ name, parentId?, description, imageUrl?, status }` | `ProductCategory` |
+| `PATCH` | `/tenants/{tenant_id}/categories/{category_id}/` | `products.update` | `{ name, parentId?, description, imageUrl?, status }` | `ProductCategory` |
+| `DELETE` | `/tenants/{tenant_id}/categories/{category_id}/` | `products.delete` | `—` (Blocked if products or subcategories depend on it) | `{ success: true }` |
+| `GET` | `/tenants/{tenant_id}/brands/` | `products.view` | `—` | `ProductBrand[]` |
+| `POST` | `/tenants/{tenant_id}/brands/` | `products.create` | `{ name, description, logoUrl?, status }` | `ProductBrand` |
+| `PATCH` | `/tenants/{tenant_id}/brands/{brand_id}/` | `products.update` | `{ name, description, logoUrl?, status }` | `ProductBrand` |
+| `DELETE` | `/tenants/{tenant_id}/brands/{brand_id}/` | `products.delete` | `—` (Blocked if products reference brand) | `{ success: true }` |
+| `GET` | `/tenants/{tenant_id}/units/` | `products.view` | `—` | `UnitOfMeasurement[]` |
+| `POST` | `/tenants/{tenant_id}/units/` | `products.create` | `{ name, shortName, baseUnitId?, conversionFactor, isActive }` | `UnitOfMeasurement` |
+| `PATCH` | `/tenants/{tenant_id}/units/{unit_id}/` | `products.update` | `{ name, shortName, baseUnitId?, conversionFactor, isActive }` | `UnitOfMeasurement` |
+
+---
+
+## 10. Supplier Management Endpoints (`supplierService`)
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/suppliers/` | `suppliers.view` | Query: `search`, `category`, `status`, `sortBy`, `page`, `pageSize` | `PaginatedResponse<Supplier>` |
+| `POST` | `/tenants/{tenant_id}/suppliers/` | `suppliers.create` | `SupplierPayload` (unique `code` per tenant) | `Supplier` |
+| `GET` | `/tenants/{tenant_id}/suppliers/{supplier_id}/` | `suppliers.view` | `—` | `Supplier` |
+| `PATCH` | `/tenants/{tenant_id}/suppliers/{supplier_id}/` | `suppliers.update` | `Partial<SupplierPayload>` | `Supplier` |
+| `DELETE` | `/tenants/{tenant_id}/suppliers/{supplier_id}/` | `suppliers.delete` | `—` | `{ success: true }` |
+| `GET` | `/tenants/{tenant_id}/suppliers/{supplier_id}/products/` | `suppliers.view` | `—` | `SupplierProductLink[]` |
+| `POST` | `/tenants/{tenant_id}/suppliers/{supplier_id}/products/` | `suppliers.update` | `{ productId, supplierProductCode, purchasePrice, minOrderQuantity, leadTimeDays, isPreferred }` | `SupplierProductLink` |
+| `DELETE` | `/tenants/{tenant_id}/suppliers/{supplier_id}/products/{link_id}/` | `suppliers.update` | `—` | `{ success: true }` |
+
+---
+
+## 11. Customer Management Endpoints (`customerService`)
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/customers/` | `customers.view` | Query: `search`, `groupId`, `customerType`, `status`, `sortBy`, `page`, `pageSize` | `PaginatedResponse<Customer>` |
+| `POST` | `/tenants/{tenant_id}/customers/` | `customers.create` | `CustomerPayload` (unique `code` per tenant, `billingAddress`, `shippingSameAsBilling`, `productDiscounts`) | `Customer` |
+| `GET` | `/tenants/{tenant_id}/customers/{customer_id}/` | `customers.view` | `—` | `Customer` |
+| `PATCH` | `/tenants/{tenant_id}/customers/{customer_id}/` | `customers.update` | `Partial<CustomerPayload>` | `Customer` |
+| `DELETE` | `/tenants/{tenant_id}/customers/{customer_id}/` | `customers.delete` | `—` | `{ success: true }` |
+| `GET` | `/tenants/{tenant_id}/customer-groups/` | `customers.view` | `—` | `CustomerGroup[]` |
+| `POST` | `/tenants/{tenant_id}/customer-groups/` | `customers.create` | `{ name, description, defaultPriceLevel, defaultDiscountPercent, status }` | `CustomerGroup` |
+| `PATCH` | `/tenants/{tenant_id}/customer-groups/{group_id}/` | `customers.update` | `{ name, description, defaultPriceLevel, defaultDiscountPercent, status }` | `CustomerGroup` |
+
+---
+
+## 12. Warehouse & Storage Location Endpoints (`warehouseService`)
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/warehouses/` | `warehouses.view` | Query: `search`, `type`, `status`, `sortBy`, `page`, `pageSize` | `PaginatedResponse<Warehouse>` |
+| `POST` | `/tenants/{tenant_id}/warehouses/` | `warehouses.create` | `WarehousePayload` (unique `code` per tenant; single default warehouse enforced) | `Warehouse` |
+| `GET` | `/tenants/{tenant_id}/warehouses/{warehouse_id}/` | `warehouses.view` | `—` | `Warehouse` |
+| `PATCH` | `/tenants/{tenant_id}/warehouses/{warehouse_id}/` | `warehouses.update` | `Partial<WarehousePayload>` | `Warehouse` |
+| `DELETE` | `/tenants/{tenant_id}/warehouses/{warehouse_id}/` | `warehouses.delete` | `—` (Blocked for default warehouse or warehouses with stock > 0) | `{ success: true }` |
+| `GET` | `/tenants/{tenant_id}/storage-locations/` | `warehouses.view` | Query: `warehouseId`, `search` | `StorageLocation[]` |
+| `POST` | `/tenants/{tenant_id}/storage-locations/` | `warehouses.manage_locations` | `{ warehouseId, parentId, level ("zone" \| "rack" \| "shelf" \| "bin"), name, code, capacityNotes?, status }` | `StorageLocation` |
+| `PATCH` | `/tenants/{tenant_id}/storage-locations/{location_id}/` | `warehouses.manage_locations` | `{ name?, capacityNotes?, status? }` | `StorageLocation` |
+
+---
+
+## 13. Inventory Management Endpoints (`inventoryService`)
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/inventory/` | `inventory.view` | Query: `search`, `productId`, `warehouseId`, `categoryId`, `stockStatus`, `sortBy`, `page`, `pageSize` | `{ metrics: InventorySummaryMetrics, items: InventoryStockView[], total, page, pageSize, totalPages }` |
+| `GET` | `/tenants/{tenant_id}/inventory/products/{product_id}/` | `products.view` | `—` | `InventoryStockView[]` |
+| `GET` | `/tenants/{tenant_id}/inventory/warehouses/{warehouse_id}/` | `warehouses.view` | `—` | `InventoryStockView[]` |
+| `GET` | `/tenants/{tenant_id}/inventory/movements/` | `inventory.view_movements` | Query: `search`, `productId`, `warehouseId`, `movementType`, `dateFrom`, `dateTo`, `page`, `pageSize` | `PaginatedResponse<StockMovement>` |
+| `POST` | `/tenants/{tenant_id}/inventory/adjustments/` | `inventory.adjust` | `{ warehouseId, locationId?, productId, variantId?, countedPhysicalQuantity, damagedDelta?, reason, notes? }` | `{ stock: InventoryStockView, movement: StockMovement }` |
+| `GET` | `/tenants/{tenant_id}/inventory/transfers/` | `inventory.view` | `—` | `StockTransfer[]` |
+| `POST` | `/tenants/{tenant_id}/inventory/transfers/` | `inventory.transfer` | `{ sourceWarehouseId, destinationWarehouseId, productId, variantId?, sourceLocationId?, destinationLocationId?, quantity, notes?, initialStatus }` | `StockTransfer` |
+| `PATCH` | `/tenants/{tenant_id}/inventory/transfers/{transfer_id}/status/` | `inventory.transfer` or `inventory.approve_transfer` | `{ status: "pending" \| "approved" \| "in_transit" \| "completed" \| "cancelled" }` | `StockTransfer` |
+| `GET` | `/tenants/{tenant_id}/inventory/low-stock/` | `inventory.view` | Query: `warehouseId`, `search` | `LowStockItem[]` |
+| `GET` | `/tenants/{tenant_id}/inventory/requisitions/` | `inventory.view` | `—` | `PurchaseRequisition[]` |
+| `POST` | `/tenants/{tenant_id}/inventory/requisitions/` | `inventory.create_requisition` | `{ productId, warehouseId, requestedQuantity, notes? }` | `PurchaseRequisition` |
+| `GET` | `/tenants/{tenant_id}/inventory/batches/` | `inventory.view` | Query: `productId`, `warehouseId`, `status`, `expiringWithinDays`, `warningThresholdDays` | `InventoryBatch[]` |
+| `POST` | `/tenants/{tenant_id}/inventory/batches/` | `inventory.manage_batches` | `{ productId, batchNumber, warehouseId, locationId?, manufacturingDate?, expiryDate?, quantity, supplierId?, allocationStrategy }` | `InventoryBatch` |
+
+### Server-Side Integrity Rules Expected in Django
+1. Unique constraints scoped to `tenant_id`: `(tenant_id, sku)`, `(tenant_id, barcode)`, `(tenant_id, supplier_code)`, `(tenant_id, customer_code)`, `(tenant_id, warehouse_code)`, `(warehouse_id, location_code)`.
+2. `SELECT FOR UPDATE` transactional locking on stock adjustments and transfer completion (`status = 'completed'`) to prevent negative stock or double-completion race conditions.
+3. Append-only `StockMovement` model prohibiting `UPDATE` / `DELETE` API mutations.
+4. `totalQuantity` computed dynamically (`availableQuantity + reservedQuantity + damagedQuantity`) via model property or serializer annotation rather than an independently editable DB column.
