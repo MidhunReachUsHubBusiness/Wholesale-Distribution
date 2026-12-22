@@ -1,0 +1,176 @@
+# Vantix Wholesale OS — Phase 1 Django REST API Integration Specification
+
+> **Status**: Proposed frontend integration contracts for Phase 1. The frontend currently communicates with `src/services/mock/mockAdapter.ts` through the centralized Axios client (`src/services/api/httpClient.ts`). Switching `VITE_API_MODE=api` and configuring `VITE_API_BASE_URL` routes all service modules directly to the Django backend without changing UI or Redux code.
+
+---
+
+## 1. Transport, Security & Multi-Tenancy Conventions
+
+### Base URL & Versioning
+```text
+VITE_API_BASE_URL=https://api.example.com/api/v1
+```
+
+### Authentication & Token Strategy
+- **Recommended Strategy (`VITE_AUTH_TOKEN_STRATEGY=cookie`)**:
+  - Django issues `HttpOnly; Secure; SameSite=Lax` access and refresh cookies on `/auth/login/` and `/auth/verify-email/`.
+  - Frontend configures `withCredentials: true` on `httpClient` and reads Django's `csrftoken` cookie into the `X-CSRFToken` request header on `POST`, `PUT`, `PATCH`, and `DELETE` requests.
+  - No JWT or refresh secret is ever written to `localStorage` or `sessionStorage`.
+- **Alternative Strategy (`VITE_AUTH_TOKEN_STRATEGY=memory`)**:
+  - `/auth/login/` returns a short-lived `accessToken` stored strictly in memory (`src/services/api/tokenManager.ts`), while the refresh token remains in an `HttpOnly` cookie.
+  - On `401 Unauthorized`, the Axios interceptor queues in-flight requests, calls `POST /auth/token/refresh/`, and replays queued requests. If refresh fails, the user is routed to `/session-expired`.
+
+### Tenant Context Isolation
+- Tenant-scoped routes use explicit `/tenants/{tenant_id}/...` paths.
+- `httpClient` also attaches `X-Tenant-ID: <activeTenantId>` when a business workspace is active.
+- **Backend Responsibility**: Django middleware/permissions must verify that the authenticated user holds an `active` membership in `{tenant_id}`, enforce role-level permissions server-side, and scope every ORM queryset strictly by `tenant_id`.
+
+### Standard Error Payload
+```json
+{
+  "code": "PERMISSION_DENIED",
+  "message": "Human-readable explanation of the error.",
+  "fieldErrors": {
+    "email": "Email is already registered"
+  }
+}
+```
+
+---
+
+## 2. Authentication Endpoints (`authService`)
+
+| Method | Endpoint | Purpose | Request Payload | Response Payload |
+| :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/auth/register/` | Register platform user account | `{ fullName, email, phone, password, confirmPassword, acceptTerms }` | `{ user, verificationRequired, message }` |
+| `POST` | `/auth/verify-email/` | Verify account email via OTP/code | `{ email, code }` | `{ user, accessToken? }` |
+| `POST` | `/auth/resend-verification/` | Re-send verification code | `{ email }` | `{ message }` |
+| `POST` | `/auth/login/` | Authenticate user | `{ email, password, rememberMe }` | `{ user, accessToken? }` |
+| `POST` | `/auth/logout/` | Revoke refresh cookie/session | `{}` | `{ success: true }` |
+| `POST` | `/auth/token/refresh/` | Rotate access token | Cookie-backed | `{ accessToken? }` |
+| `GET` | `/auth/me/` | Hydrate user & tenant memberships | `—` | `{ user, memberships: UserBusinessMembership[] }` |
+| `PATCH` | `/auth/profile/` | Update personal profile | `{ fullName, phone, avatarUrl? }` | `User` |
+| `POST` | `/auth/change-password/` | Change authenticated user password | `{ currentPassword, newPassword, confirmPassword }` | `{ message }` |
+| `POST` | `/auth/forgot-password/` | Trigger password reset email | `{ email }` | `{ message }` |
+| `POST` | `/auth/reset-password/` | Complete password reset | `{ token, password, confirmPassword }` | `{ message }` |
+
+---
+
+## 3. Multi-Tenant & Branch Endpoints (`tenantService`)
+
+| Method | Endpoint | Permission | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/` | Authenticated User | List businesses the user belongs to (`UserBusinessMembership[]`). |
+| `POST` | `/tenants/` | Authenticated User | 6-step onboarding creation; provisions default 7 roles, primary branch, and assigns creator as Business Owner. |
+| `GET` | `/tenants/{tenant_id}/` | `business.view` | Retrieve active business profile, address, tax registration, and counts. |
+| `GET` | `/tenants/{tenant_id}/branches/` | `branches.view` | List branches for the active business. |
+| `POST` | `/tenants/{tenant_id}/branches/` | `branches.create` | Create a new branch (`BranchPayload`). |
+| `PATCH` | `/tenants/{tenant_id}/branches/{branch_id}/` | `branches.update` / `branches.manage` | Edit branch details or set `isPrimary: true`. |
+| `DELETE` | `/tenants/{tenant_id}/branches/{branch_id}/` | `branches.delete` | Remove a non-primary branch. |
+| `GET` | `/tenants/{tenant_id}/notifications/` | Tenant Member | List notifications scoped to `{tenant_id}`. |
+| `POST` | `/tenants/{tenant_id}/notifications/{id}/read/` | Tenant Member | Mark notification as read. |
+
+### `POST /tenants/` Request Body
+```json
+{
+  "name": "Apex FMCG Distributors Pvt Ltd",
+  "businessType": "Wholesale Distributor",
+  "category": "FMCG & Consumer Goods",
+  "description": "Regional wholesale distributor...",
+  "logoUrl": "https://...",
+  "email": "operations@apexwholesale.in",
+  "phone": "+91 22 4890 1200",
+  "website": "https://apexwholesale.in",
+  "contactPerson": "Aarav Mehta",
+  "addressLine1": "Plot 42, MIDC Logistics Park",
+  "addressLine2": "Phase II",
+  "city": "Mumbai",
+  "state": "Maharashtra",
+  "country": "India",
+  "postalCode": "400093",
+  "gstin": "27AABCA1234F1Z5",
+  "pan": "AABCA1234F",
+  "registrationNumber": "U51909MH2020PTC341290",
+  "currency": "INR",
+  "timezone": "Asia/Kolkata",
+  "financialYearStart": "April",
+  "dateFormat": "DD/MM/YYYY"
+}
+```
+
+---
+
+## 4. Employees & Invitations (`employeeService`, `invitationService`)
+
+### Employees
+| Method | Endpoint | Permission | Notes |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/employees/` | `employees.view` | Query params: `search`, `roleId`, `department`, `status`, `page`, `pageSize`. Returns `PaginatedResponse<Employee>`. |
+| `GET` | `/tenants/{tenant_id}/employees/{employee_id}/` | `employees.view` | Fetch individual employee details. |
+| `PATCH` | `/tenants/{tenant_id}/employees/{employee_id}/` | `employees.update` | Payload: `{ fullName, phone, department, roleId, branchName? }`. Prevent demoting sole active owner. |
+| `PATCH` | `/tenants/{tenant_id}/employees/{employee_id}/status/` | `employees.deactivate` | Payload: `{ status: "active" \| "inactive" }`. Block deactivating owner. |
+
+### Invitations
+| Method | Endpoint | Permission | Notes |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/invitations/lookup/{code}/` | Authenticated User | Preview invitation details; backend checks whether authenticated user's email matches private invite. |
+| `POST` | `/invitations/{code}/accept/` | Authenticated User | Accepts pending invite, creates `Employee` membership, returns `{ invitation, membership }`. |
+| `POST` | `/invitations/{code}/reject/` | Authenticated User | Declines pending invite. |
+| `GET` | `/tenants/{tenant_id}/invitations/` | `invitations.view` | List tenant invitations (`pending`, `accepted`, `expired`, `revoked`). |
+| `POST` | `/tenants/{tenant_id}/invitations/` | `invitations.create` | Payload: `{ inviteeName, inviteeEmail, inviteePhone, department, roleId, message? }`. |
+| `POST` | `/tenants/{tenant_id}/invitations/{id}/revoke/` | `invitations.revoke` | Cancels a pending invitation. |
+| `POST` | `/tenants/{tenant_id}/invitations/{id}/resend/` | `invitations.create` | Extends expiry & triggers email dispatch. |
+
+---
+
+## 5. Roles & Permissions (`roleService`, `permissionService`)
+
+| Method | Endpoint | Permission | Notes |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/roles/` | `roles.view` | List system + custom roles (`Role[]`). |
+| `POST` | `/tenants/{tenant_id}/roles/` | `roles.create` | Create custom role `{ name, description, permissions? }`. |
+| `PATCH` | `/tenants/{tenant_id}/roles/{role_id}/` | `roles.update` | Update role `{ name, description }`. Protect owner role name. |
+| `POST` | `/tenants/{tenant_id}/roles/{role_id}/duplicate/` | `roles.create` | Clone role permissions into a new custom role. |
+| `DELETE` | `/tenants/{tenant_id}/roles/{role_id}/` | `roles.delete` | Reject if `isSystem` or `employeeCount > 0`. |
+| `GET` | `/tenants/{tenant_id}/permissions/` | `roles.view` | Returns matrix catalog (`categories`, `rows`, `allCodes`, `ownerProtectedCodes`). |
+| `PATCH` | `/tenants/{tenant_id}/roles/{role_id}/permissions/` | `roles.assign_permissions` | Payload: `{ roleId, permissions: PermissionCode[] }`. Reject stripping protected owner privileges. |
+
+---
+
+## 6. Business Settings (`businessSettingsService`)
+
+| Method | Endpoint | Permission | Payload |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/settings/` | `settings.view` | Returns full `BusinessSettings` object. |
+| `PATCH` | `/tenants/{tenant_id}/settings/general/` | `settings.update` | `{ name, logoUrl?, description, category, email, phone, website? }` |
+| `PATCH` | `/tenants/{tenant_id}/settings/address/` | `settings.update` | `{ addressLine1, addressLine2?, city, state, country, postalCode }` |
+| `PATCH` | `/tenants/{tenant_id}/settings/tax/` | `settings.update` | `{ taxRegistrationType, gstin?, pan?, registrationNumber? }` |
+| `PATCH` | `/tenants/{tenant_id}/settings/regional/` | `settings.update` | `{ currency, timezone, dateFormat, timeFormat, financialYearStart }` |
+| `PATCH` | `/tenants/{tenant_id}/settings/notifications/` | `settings.update` | `{ emailNotifications, inAppNotifications, orderNotifications, paymentNotifications, employeeNotifications, systemNotifications }` |
+
+---
+
+## 7. SaaS Platform Admin Endpoints (`superAdminService`)
+
+All `/platform/*` endpoints must enforce `user.is_platform_admin === True` (Django `IsPlatformAdmin` permission class) and remain strictly isolated from tenant memberships.
+
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/platform/metrics/` | SaaS platform KPI summary. |
+| `GET` | `/platform/businesses/` | List all onboarded businesses across the platform. |
+| `GET` | `/platform/businesses/{tenant_id}/` | Detailed inspection (`tenant`, `owner`, `branches`). |
+| `PATCH` | `/platform/businesses/{tenant_id}/status/` | Suspend or reactivate tenant (`{ status }`). |
+| `GET` | `/platform/users/` | Global SaaS user list with business membership counts. |
+| `GET` | `/platform/subscriptions/` | Read-only subscription plan tier summary (Phase 1 placeholder). |
+| `GET` / `PATCH` | `/platform/settings/` | Read or update platform-wide configuration. |
+
+---
+
+## 8. Remaining Backend Integration Checklist
+
+1. Configure Django CORS (`django-cors-headers`) with `CORS_ALLOW_CREDENTIALS = True` and allowed frontend origins.
+2. Implement `HttpOnly` cookie JWT authentication (e.g. `djangorestframework-simplejwt` with cookie middleware) + CSRF protection.
+3. Implement Django `TenantMembershipMiddleware` and DRF `HasTenantPermission` permission classes matching `PermissionCode` identifiers in `src/lib/permissions.ts`.
+4. Connect Celery/SMTP/SES background worker for email verification codes, password reset emails, and employee invitation links.
+5. Add object storage (S3/R2) pre-signed upload endpoint for business logos and user profile avatars instead of base64 data URLs.
+6. Implement audit logging on role mutations, employee deactivation, and tenant suspension.
