@@ -76,11 +76,11 @@ class FoundationConfigTests(SimpleTestCase):
         with self.assertRaises(NotImplementedError):
             default_storage.path('tenants/tenant-1/products/item.png')
 
-    def test_env_example_loads_expected_keys(self) -> None:
-        env_example = Path(settings.BASE_DIR) / '.env.example'
-        self.assertTrue(env_example.exists())
+    def test_env_file_loads_expected_keys(self) -> None:
+        env_file = Path(settings.BASE_DIR) / '.env'
+        self.assertTrue(env_file.exists())
 
-        env_cfg = Config(RepositoryEnv(str(env_example)))
+        env_cfg = Config(RepositoryEnv(str(env_file)))
         self.assertEqual(env_cfg('DJANGO_ENV'), 'development')
         self.assertEqual(env_cfg('DB_SSLMODE'), 'require')
         self.assertEqual(env_cfg('SUPABASE_STORAGE_BUCKET_PRIVATE'), 'business-private')

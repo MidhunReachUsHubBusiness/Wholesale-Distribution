@@ -130,7 +130,10 @@ SUPABASE_URL = (
     str(config('SUPABASE_URL', default='') or '').strip()
     or str(config('SUPABASE_PROJECT_URL', default='') or '').strip()
 )
-SUPABASE_SERVICE_ROLE_KEY = str(config('SUPABASE_SERVICE_ROLE_KEY', default='') or '').strip()
+SUPABASE_SERVICE_ROLE_KEY = (
+    str(config('SUPABASE_SERVICE_ROLE_KEY', default='') or '').strip()
+    or str(config('SUPABASE_SECRET_KEY', default='') or '').strip()
+)
 SUPABASE_STORAGE_BUCKET_PRIVATE = str(
     config('SUPABASE_STORAGE_BUCKET_PRIVATE', default='business-private') or 'business-private'
 ).strip()

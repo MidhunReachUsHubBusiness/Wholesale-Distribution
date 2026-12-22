@@ -433,12 +433,38 @@ class TenancyAndRbacDatabaseTests(APITestCase):
         self.assertEqual(self.other_user.full_name, 'Rohan V. Kapoor')
         self.assertEqual(self.other_user.phone, '+91 99999 88888')
 
-        # Deactivating role blocks the employee on next request
-        owner_client.patch(
+        # System roles cannot be deactivated
+        sys_deactivate = owner_client.patch(
             f'/api/v1/tenants/{t1_id}/roles/{sales_role.id}/',
             {'isActive': False},
             format='json',
         )
+        self.assertEqual(sys_deactivate.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(sys_deactivate.json()['code'], 'SYSTEM_ROLE_PROTECTED')
+
+        # Reassigning to a custom role and deactivating that custom role blocks next workspace access
+        custom_role_res = owner_client.post(
+            f'/api/v1/tenants/{t1_id}/roles/',
+            {'name': 'Temp Reviewer', 'description': 'Temporary access', 'permissions': ['employees.view']},
+            format='json',
+        )
+        self.assertEqual(custom_role_res.status_code, status.HTTP_201_CREATED)
+        custom_role_id = custom_role_res.json()['id']
+
+        reassign_res = owner_client.patch(
+            f'/api/v1/tenants/{t1_id}/employees/{emp_membership.id}/',
+            {'roleId': custom_role_id},
+            format='json',
+        )
+        self.assertEqual(reassign_res.status_code, status.HTTP_200_OK)
+
+        deactivate_custom = owner_client.patch(
+            f'/api/v1/tenants/{t1_id}/roles/{custom_role_id}/',
+            {'isActive': False},
+            format='json',
+        )
+        self.assertEqual(deactivate_custom.status_code, status.HTTP_200_OK)
+
         blocked_inactive = other_client.get(f'/api/v1/tenants/{t1_id}/', HTTP_X_TENANT_ID=t1_id)
         self.assertEqual(blocked_inactive.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(blocked_inactive.json()['code'], 'ROLE_INACTIVE')
