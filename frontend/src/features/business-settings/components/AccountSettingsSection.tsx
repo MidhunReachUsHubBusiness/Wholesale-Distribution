@@ -6,6 +6,8 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { useAppDispatch } from '@/app/store/hooks';
+import { env } from '@/config/env';
+import { fileService } from '@/services/api/fileService';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import {
@@ -83,11 +85,28 @@ export const AccountSettingsSection: React.FC = () => {
   const avatarUrl = profileForm.watch('avatarUrl');
   const fullName = profileForm.watch('fullName');
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 1024 * 1024) {
       toast.error('Profile image must be under 1 MB');
+      return;
+    }
+    if (env.apiMode === 'api') {
+      try {
+        const updatedUser = await fileService.uploadAvatar(file);
+        profileForm.setValue('avatarUrl', updatedUser.avatarUrl ?? '', { shouldDirty: false });
+        await dispatch(
+          updateUserProfile({
+            fullName: profileForm.getValues('fullName'),
+            phone: profileForm.getValues('phone'),
+            avatarUrl: updatedUser.avatarUrl ?? '',
+          }),
+        );
+        toast.success('Profile photo uploaded to cloud storage');
+      } catch (err) {
+        toast.error((err as ApiError).message || 'Failed to upload profile photo');
+      }
       return;
     }
     const reader = new FileReader();

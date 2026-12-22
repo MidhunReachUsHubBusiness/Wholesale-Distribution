@@ -34,6 +34,7 @@ export interface DeliveryProof {
   confirmationTime: string;
   proofType: ProofVerificationMethod;
   notes?: string;
+  attachmentFileId?: string;
   attachment?: DeliveryProofAttachment;
   recordedByEmployeeName: string;
   createdAt: string;
@@ -161,6 +162,7 @@ export interface CompleteDeliveryPayload {
   proofType: ProofVerificationMethod;
   checkpointLocation?: string;
   notes?: string;
+  attachmentFileId?: string;
   attachment?: DeliveryProofAttachment;
   itemDeliveries?: Array<{
     salesOrderItemId: string;

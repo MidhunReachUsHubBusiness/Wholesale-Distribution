@@ -4,7 +4,13 @@ from rest_framework import serializers
 
 from apps.rbac.services import get_role_permission_codes
 
-from .models import Branch, BusinessInvitation, BusinessMembership, Tenant
+from .models import (
+    Branch,
+    BusinessInvitation,
+    BusinessMembership,
+    Tenant,
+    TenantNotificationPreference,
+)
 
 _GSTIN_RE = re.compile(r'^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$')
 _PAN_RE = re.compile(r'^[A-Z]{5}\d{4}[A-Z]$')
@@ -524,3 +530,133 @@ class CreateInvitationSerializer(serializers.Serializer):
 
     def validate_invitee_email(self, value: str) -> str:
         return value.strip().lower()
+
+
+def build_business_settings_payload(tenant: Tenant, prefs: TenantNotificationPreference) -> dict:
+    return {
+        'tenant_id': tenant.id,
+        'general': {
+            'name': tenant.name,
+            'logo_url': tenant.logo_url or '',
+            'description': tenant.description or '',
+            'category': tenant.category,
+            'email': tenant.email,
+            'phone': tenant.phone,
+            'website': tenant.website or '',
+        },
+        'address': {
+            'address_line1': tenant.address_line1,
+            'address_line2': tenant.address_line2 or '',
+            'city': tenant.city,
+            'state': tenant.state,
+            'country': tenant.country,
+            'postal_code': tenant.postal_code,
+        },
+        'registration': {
+            'gstin': tenant.gstin or '',
+            'pan': tenant.pan or '',
+            'registration_number': tenant.registration_number or '',
+            'tax_registration_type': tenant.tax_registration_type,
+        },
+        'regional': {
+            'currency': tenant.currency,
+            'timezone': tenant.timezone,
+            'financial_year_start': tenant.financial_year_start,
+            'date_format': tenant.date_format,
+            'time_format': tenant.time_format,
+        },
+        'notifications': {
+            'email_notifications': prefs.email_notifications,
+            'in_app_notifications': prefs.in_app_notifications,
+            'order_notifications': prefs.order_notifications,
+            'payment_notifications': prefs.payment_notifications,
+            'employee_notifications': prefs.employee_notifications,
+            'system_notifications': prefs.system_notifications,
+        },
+    }
+
+
+class UpdateSettingsGeneralSerializer(serializers.Serializer):
+    name = serializers.CharField(max_length=200)
+    logo_url = serializers.CharField(max_length=1000, required=False, allow_blank=True, default='')
+    description = serializers.CharField(required=False, allow_blank=True, default='')
+    category = serializers.CharField(max_length=120)
+    email = serializers.EmailField()
+    phone = serializers.CharField(max_length=40)
+    website = serializers.CharField(max_length=300, required=False, allow_blank=True, default='')
+
+    def validate_logo_url(self, value: str) -> str:
+        return _validate_logo_value(value)
+
+    def validate_website(self, value: str) -> str:
+        return _validate_website_value(value)
+
+    def validate_phone(self, value: str) -> str:
+        clean = str(value or '').strip()
+        if not _PHONE_RE.match(clean):
+            raise serializers.ValidationError('Enter a valid phone number.')
+        return clean
+
+
+class UpdateSettingsAddressSerializer(serializers.Serializer):
+    address_line1 = serializers.CharField(max_length=255)
+    address_line2 = serializers.CharField(max_length=255, required=False, allow_blank=True, default='')
+    city = serializers.CharField(max_length=100)
+    state = serializers.CharField(max_length=100)
+    country = serializers.CharField(max_length=100)
+    postal_code = serializers.CharField(max_length=32)
+
+
+class UpdateSettingsTaxSerializer(serializers.Serializer):
+    tax_registration_type = serializers.ChoiceField(choices=Tenant.TaxRegime.choices)
+    gstin = serializers.CharField(max_length=32, required=False, allow_blank=True, default='')
+    pan = serializers.CharField(max_length=20, required=False, allow_blank=True, default='')
+    registration_number = serializers.CharField(max_length=80, required=False, allow_blank=True, default='')
+
+    def validate(self, attrs: dict) -> dict:
+        gstin = str(attrs.get('gstin') or '').strip().upper()
+        pan = str(attrs.get('pan') or '').strip().upper()
+        tax_regime = attrs.get('tax_registration_type')
+        if gstin and not _GSTIN_RE.match(gstin):
+            raise serializers.ValidationError({'gstin': 'Invalid 15-character GSTIN format.'})
+        if pan and not _PAN_RE.match(pan):
+            raise serializers.ValidationError({'pan': 'Invalid 10-character PAN format.'})
+        if tax_regime in (Tenant.TaxRegime.UNREGISTERED, Tenant.TaxRegime.VAT_INTERNATIONAL) and gstin:
+            raise serializers.ValidationError(
+                {'gstin': f'GSTIN is incompatible with tax regime "{tax_regime}".'}
+            )
+        attrs['gstin'] = gstin
+        attrs['pan'] = pan
+        return attrs
+
+
+class UpdateSettingsRegionalSerializer(serializers.Serializer):
+    currency = serializers.CharField(max_length=10)
+    timezone = serializers.CharField(max_length=64)
+    financial_year_start = serializers.CharField(max_length=24)
+    date_format = serializers.ChoiceField(choices=DATE_FORMAT_CHOICES)
+    time_format = serializers.ChoiceField(choices=TIME_FORMAT_CHOICES)
+
+    def validate_currency(self, value: str) -> str:
+        clean = str(value or '').strip().upper()
+        if len(clean) != 3 or not clean.isalpha():
+            raise serializers.ValidationError('Currency must be a 3-letter ISO code (e.g. INR, USD).')
+        return clean
+
+
+class UpdateSettingsNotificationsSerializer(serializers.Serializer):
+    email_notifications = serializers.BooleanField()
+    in_app_notifications = serializers.BooleanField()
+    order_notifications = serializers.BooleanField()
+    payment_notifications = serializers.BooleanField()
+    employee_notifications = serializers.BooleanField()
+    system_notifications = serializers.BooleanField()
+
+
+class BusinessSettingsSerializer(serializers.Serializer):
+    tenant_id = serializers.UUIDField()
+    general = UpdateSettingsGeneralSerializer()
+    address = TenantAddressSerializer()
+    registration = TenantRegistrationSerializer()
+    regional = TenantPreferencesSerializer()
+    notifications = UpdateSettingsNotificationsSerializer()

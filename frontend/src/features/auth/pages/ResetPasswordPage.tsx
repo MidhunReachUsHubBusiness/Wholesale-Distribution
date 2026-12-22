@@ -5,6 +5,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { env } from '@/config/env';
 import { AlertBanner } from '@/components/feedback/AlertBanner';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
@@ -30,7 +31,7 @@ type ResetFormValues = z.infer<typeof resetSchema>;
 
 export const ResetPasswordPage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const initialToken = searchParams.get('token') ?? 'demo-reset-token';
+  const initialToken = searchParams.get('token') ?? (env.apiMode === 'mock' ? 'demo-reset-token' : '');
 
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -105,7 +106,7 @@ export const ResetPasswordPage: React.FC = () => {
             label="Reset Token"
             htmlFor="rp-token"
             error={errors.token?.message}
-            hint="Use 'demo-reset-token' in Phase 1 mock mode."
+            hint={env.apiMode === 'mock' ? "Use 'demo-reset-token' in Phase 1 mock mode." : undefined}
             required
           >
             <Input

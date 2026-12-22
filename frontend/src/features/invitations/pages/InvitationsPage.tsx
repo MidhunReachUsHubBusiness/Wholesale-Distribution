@@ -29,6 +29,7 @@ import { formatDate } from '@/utils/format';
 const statusBadgeMap: Record<InvitationStatus, { label: string; variant: BadgeVariant }> = {
   pending: { label: 'Pending', variant: 'warning' },
   accepted: { label: 'Accepted', variant: 'success' },
+  rejected: { label: 'Declined', variant: 'danger' },
   expired: { label: 'Expired', variant: 'neutral' },
   revoked: { label: 'Revoked', variant: 'danger' },
 };

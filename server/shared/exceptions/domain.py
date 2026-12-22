@@ -16,11 +16,13 @@ class AppBaseException(APIException):
         detail: str | None = None,
         code: str | None = None,
         status_code: int | None = None,
+        field_errors: dict[str, str] | None = None,
     ) -> None:
         if status_code is not None:
             self.status_code = status_code
         super().__init__(detail=detail or self.default_detail, code=code or self.default_code)
         self.error_code = code or self.default_code
+        self.field_errors = field_errors
 
 
 class TenantIsolationError(AppBaseException):

@@ -1,6 +1,12 @@
 from django.contrib import admin
 
-from .models import Branch, BusinessInvitation, BusinessMembership, Tenant
+from .models import (
+    Branch,
+    BusinessInvitation,
+    BusinessMembership,
+    Tenant,
+    TenantNotificationPreference,
+)
 
 
 @admin.register(Tenant)
@@ -30,3 +36,14 @@ class BusinessInvitationAdmin(admin.ModelAdmin):
     list_display = ('invitee_email', 'tenant', 'role', 'status', 'invite_code', 'expires_at')
     list_filter = ('status',)
     search_fields = ('invitee_email', 'invite_code', 'tenant__name')
+
+
+@admin.register(TenantNotificationPreference)
+class TenantNotificationPreferenceAdmin(admin.ModelAdmin):
+    list_display = (
+        'tenant',
+        'email_notifications',
+        'in_app_notifications',
+        'order_notifications',
+        'payment_notifications',
+    )

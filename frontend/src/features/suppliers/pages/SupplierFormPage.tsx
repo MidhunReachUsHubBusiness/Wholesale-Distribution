@@ -22,6 +22,8 @@ import {
   supplierFormSchema,
   type SupplierFormValues,
 } from '@/features/suppliers/schemas/supplierSchema';
+import { env } from '@/config/env';
+import { fileService } from '@/services/api/fileService';
 import { supplierService } from '@/features/suppliers/services/supplierService';
 import type { SupplierAttachment } from '@/features/suppliers/types/supplier';
 import { useTenant } from '@/features/tenants/hooks/useTenant';
@@ -125,9 +127,34 @@ export const SupplierFormPage: React.FC = () => {
 
   const paymentTerms = watch('paymentTerms');
 
-  const handleMockAttachment = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAttachmentUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (env.apiMode === 'api' && activeTenantId) {
+      try {
+        const uploaded = await fileService.uploadTenantFile(activeTenantId, file, {
+          category: 'suppliers',
+          associatedModel: 'suppliers.Supplier',
+          associatedObjectId: supplierId,
+        });
+        setAttachments((prev) => [
+          ...prev,
+          {
+            id: uploaded.id,
+            name: uploaded.originalFilename,
+            sizeLabel: `${Math.max(1, Math.round(uploaded.fileSize / 1024))} KB`,
+            url: uploaded.url ?? undefined,
+            uploadedAt: uploaded.createdAt,
+          },
+        ]);
+        toast.success(`Uploaded "${uploaded.originalFilename}"`);
+      } catch (err) {
+        toast.error((err as ApiError).message || 'Failed to upload attachment');
+      } finally {
+        e.target.value = '';
+      }
+      return;
+    }
     setAttachments((prev) => [
       ...prev,
       {
@@ -338,8 +365,8 @@ export const SupplierFormPage: React.FC = () => {
             <div className="space-y-2">
               <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">
                 <Paperclip className="h-3.5 w-3.5" />
-                <span>Attach Mock Compliance Document</span>
-                <input type="file" onChange={handleMockAttachment} className="sr-only" />
+                <span>{env.apiMode === 'api' ? 'Attach Compliance Document' : 'Attach Mock Compliance Document'}</span>
+                <input type="file" onChange={handleAttachmentUpload} className="sr-only" />
               </label>
               {attachments.length > 0 && (
                 <ul className="space-y-1.5">

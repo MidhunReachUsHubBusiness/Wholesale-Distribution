@@ -5,6 +5,8 @@ import { ArrowLeft, Plus, Trash2, Upload } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks';
+import { env } from '@/config/env';
+import { fileService } from '@/services/api/fileService';
 import { PageHeader } from '@/components/common/PageHeader';
 import { PageSkeleton } from '@/components/feedback/PageSkeleton';
 import { Avatar } from '@/components/ui/Avatar';
@@ -189,11 +191,28 @@ export const ProductFormPage: React.FC = () => {
     [categories],
   );
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 1024 * 1024) {
       toast.error('Product image must be under 1 MB');
+      return;
+    }
+    if (env.apiMode === 'api' && activeTenantId) {
+      try {
+        const stored = await fileService.uploadTenantFile(activeTenantId, file, {
+          category: 'products',
+          visibility: 'public',
+          associatedModel: 'catalog.Product',
+          associatedObjectId: productId,
+        });
+        if (stored.url) {
+          setValue('imageUrl', stored.url);
+          toast.success('Product image uploaded');
+        }
+      } catch (err) {
+        toast.error((err as ApiError).message || 'Product image upload failed');
+      }
       return;
     }
     const reader = new FileReader();

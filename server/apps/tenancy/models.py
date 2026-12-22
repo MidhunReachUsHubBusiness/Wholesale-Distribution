@@ -296,3 +296,25 @@ class BusinessMembership(TimeStampedModel):
 
     def __str__(self) -> str:
         return f'{self.user.email} @ {self.tenant.name} ({self.role.name})'
+
+
+class TenantNotificationPreference(TimeStampedModel):
+    """Per-tenant notification routing & channel preferences."""
+
+    tenant = models.OneToOneField(
+        Tenant,
+        on_delete=models.CASCADE,
+        related_name='notification_preferences',
+    )
+    email_notifications = models.BooleanField(default=True)
+    in_app_notifications = models.BooleanField(default=True)
+    order_notifications = models.BooleanField(default=True)
+    payment_notifications = models.BooleanField(default=True)
+    employee_notifications = models.BooleanField(default=True)
+    system_notifications = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = 'tenancy_notification_preference'
+
+    def __str__(self) -> str:
+        return f'NotificationPreferences({self.tenant.name})'

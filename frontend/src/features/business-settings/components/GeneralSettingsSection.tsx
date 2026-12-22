@@ -5,6 +5,9 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { useAppDispatch } from '@/app/store/hooks';
+import { env } from '@/config/env';
+import { fileService } from '@/services/api/fileService';
+import type { ApiError } from '@/types/api';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
 import {
@@ -78,11 +81,28 @@ export const GeneralSettingsSection: React.FC<{ settings: BusinessSettings }> = 
   const logoUrl = watch('logoUrl');
   const businessName = watch('name');
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 1024 * 1024) {
       toast.error('Logo must be smaller than 1 MB');
+      return;
+    }
+    if (env.apiMode === 'api') {
+      try {
+        const stored = await fileService.uploadTenantFile(settings.tenantId, file, {
+          category: 'business_docs',
+          visibility: 'public',
+          associatedModel: 'tenancy.Tenant',
+          associatedObjectId: settings.tenantId,
+        });
+        if (stored.url) {
+          setValue('logoUrl', stored.url, { shouldDirty: true });
+          toast.success('Business logo uploaded. Save changes to apply.');
+        }
+      } catch (err) {
+        toast.error((err as ApiError).message || 'Failed to upload business logo');
+      }
       return;
     }
     const reader = new FileReader();

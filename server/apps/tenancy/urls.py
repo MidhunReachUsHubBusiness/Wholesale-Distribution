@@ -3,6 +3,12 @@ from django.urls import path
 from .views import (
     BranchDetailView,
     BranchListCreateView,
+    BusinessSettingsAddressView,
+    BusinessSettingsGeneralView,
+    BusinessSettingsNotificationsView,
+    BusinessSettingsRegionalView,
+    BusinessSettingsTaxView,
+    BusinessSettingsView,
     EmployeeDetailView,
     EmployeeListView,
     EmployeeStatusView,
@@ -54,4 +60,34 @@ urlpatterns = [
     path('invitations/lookup/<str:code>/', InvitationLookupView.as_view(), name='invitation-lookup'),
     path('invitations/<str:code>/accept/', InvitationAcceptView.as_view(), name='invitation-accept'),
     path('invitations/<str:code>/reject/', InvitationRejectView.as_view(), name='invitation-reject'),
+    path(
+        'tenants/<uuid:tenant_id>/settings/',
+        BusinessSettingsView.as_view(),
+        name='tenant-settings',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/settings/general/',
+        BusinessSettingsGeneralView.as_view(),
+        name='tenant-settings-general',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/settings/address/',
+        BusinessSettingsAddressView.as_view(),
+        name='tenant-settings-address',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/settings/tax/',
+        BusinessSettingsTaxView.as_view(),
+        name='tenant-settings-tax',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/settings/regional/',
+        BusinessSettingsRegionalView.as_view(),
+        name='tenant-settings-regional',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/settings/notifications/',
+        BusinessSettingsNotificationsView.as_view(),
+        name='tenant-settings-notifications',
+    ),
 ]

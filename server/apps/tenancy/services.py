@@ -12,7 +12,18 @@ from django.utils.text import slugify
 from apps.rbac.services import provision_default_roles_for_tenant
 from shared.exceptions import AppBaseException
 
-from .models import Branch, BusinessInvitation, BusinessMembership, Tenant
+from .models import (
+    Branch,
+    BusinessInvitation,
+    BusinessMembership,
+    Tenant,
+    TenantNotificationPreference,
+)
+
+
+def get_or_create_notification_preferences(tenant: Tenant) -> TenantNotificationPreference:
+    prefs, _ = TenantNotificationPreference.objects.get_or_create(tenant=tenant)
+    return prefs
 
 
 def _generate_unique_slug(name: str) -> str:
@@ -96,6 +107,23 @@ def create_tenant_with_defaults(*, owner_user, data: dict) -> tuple[Tenant, Bran
         department='Executive',
         status=BusinessMembership.Status.ACTIVE,
         is_owner=True,
+    )
+
+    TenantNotificationPreference.objects.create(tenant=tenant)
+
+    from apps.notifications.models import Notification
+    from apps.notifications.services import create_tenant_notification
+    from apps.subscriptions.services import ensure_tenant_subscription
+
+    ensure_tenant_subscription(tenant)
+    create_tenant_notification(
+        tenant=tenant,
+        title='Workspace Initialized',
+        description=f'{tenant.name} workspace, primary branch, and default RBAC roles are ready.',
+        category=Notification.Category.BUSINESS,
+        action_url='/app/dashboard',
+        source_event_type='tenant.created',
+        source_event_id=str(tenant.id),
     )
 
     return tenant, primary_branch, membership

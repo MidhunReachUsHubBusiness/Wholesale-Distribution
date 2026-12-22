@@ -101,6 +101,10 @@ function createHttpClient(): AxiosInstance {
   }
 
   client.interceptors.request.use((config) => {
+    if (config.data instanceof FormData && config.headers) {
+      delete config.headers['Content-Type'];
+    }
+
     const token = tokenManager.getAccessToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -130,10 +134,16 @@ function createHttpClient(): AxiosInstance {
         | undefined;
 
       const status = error.response?.status;
-      const isAuthEndpoint =
-        originalRequest?.url?.includes(API_ENDPOINTS.auth.login) ||
-        originalRequest?.url?.includes(API_ENDPOINTS.auth.refresh) ||
-        originalRequest?.url?.includes(API_ENDPOINTS.auth.register);
+      const isAuthEndpoint = [
+        API_ENDPOINTS.auth.login,
+        API_ENDPOINTS.auth.refresh,
+        API_ENDPOINTS.auth.register,
+        API_ENDPOINTS.auth.logout,
+        API_ENDPOINTS.auth.forgotPassword,
+        API_ENDPOINTS.auth.resetPassword,
+        API_ENDPOINTS.auth.verifyEmail,
+        API_ENDPOINTS.auth.resendVerification,
+      ].some((endpoint) => originalRequest?.url?.includes(endpoint));
 
       if (status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
         if (isRefreshing) {
@@ -201,5 +211,14 @@ export async function apiDelete<T = { success: boolean }>(
   config?: AxiosRequestConfig,
 ): Promise<T> {
   const response = await httpClient.delete<T>(url, config);
+  return response.data;
+}
+
+export async function apiUpload<T>(
+  url: string,
+  formData: FormData,
+  config?: AxiosRequestConfig,
+): Promise<T> {
+  const response = await httpClient.post<T>(url, formData, config);
   return response.data;
 }

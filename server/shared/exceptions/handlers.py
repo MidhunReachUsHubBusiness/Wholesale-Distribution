@@ -69,6 +69,9 @@ def custom_exception_handler(exc: Exception, context: dict[str, Any]) -> Respons
         'code': code,
         'message': message,
     }
+    explicit_field_errors = getattr(exc, 'field_errors', None)
+    if explicit_field_errors:
+        field_errors = {**(field_errors or {}), **explicit_field_errors}
     if field_errors:
         payload['fieldErrors'] = field_errors
 

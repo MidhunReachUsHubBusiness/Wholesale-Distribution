@@ -18,6 +18,7 @@ from .models import Branch, BusinessInvitation, BusinessMembership, Tenant
 from .serializers import (
     BranchSerializer,
     BranchWriteSerializer,
+    BusinessSettingsSerializer,
     CreateInvitationSerializer,
     CreateTenantSerializer,
     EmployeeSerializer,
@@ -25,13 +26,20 @@ from .serializers import (
     InvitationSerializer,
     TenantSerializer,
     UpdateEmployeeSerializer,
+    UpdateSettingsAddressSerializer,
+    UpdateSettingsGeneralSerializer,
+    UpdateSettingsNotificationsSerializer,
+    UpdateSettingsRegionalSerializer,
+    UpdateSettingsTaxSerializer,
     UpdateTenantSerializer,
     UserBusinessMembershipSerializer,
+    build_business_settings_payload,
 )
 from .services import (
     accept_business_invitation,
     create_invitation_for_tenant,
     create_tenant_with_defaults,
+    get_or_create_notification_preferences,
 )
 
 
@@ -640,3 +648,135 @@ class InvitationRejectView(APIView):
         invite.status = BusinessInvitation.Status.REJECTED
         invite.save(update_fields=['status', 'updated_at'])
         return Response({'invitation': InvitationSerializer(invite).data}, status=status.HTTP_200_OK)
+
+
+class BusinessSettingsView(APIView):
+    permission_classes = [HasTenantPermission]
+    required_permissions = ('settings.view',)
+
+    @extend_schema(
+        tags=['Settings'],
+        operation_id='tenants_settings_retrieve',
+        responses={200: BusinessSettingsSerializer},
+    )
+    def get(self, request: Request, tenant_id: str) -> Response:
+        prefs = get_or_create_notification_preferences(request.tenant)
+        return Response(
+            build_business_settings_payload(request.tenant, prefs),
+            status=status.HTTP_200_OK,
+        )
+
+
+class BusinessSettingsGeneralView(APIView):
+    permission_classes = [HasTenantPermission]
+    required_permissions = ('settings.update',)
+
+    @extend_schema(
+        tags=['Settings'],
+        operation_id='tenants_settings_general_update',
+        request=UpdateSettingsGeneralSerializer,
+        responses={200: BusinessSettingsSerializer},
+    )
+    def patch(self, request: Request, tenant_id: str) -> Response:
+        serializer = UpdateSettingsGeneralSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        for field, value in serializer.validated_data.items():
+            setattr(request.tenant, field, value)
+        request.tenant.save()
+        prefs = get_or_create_notification_preferences(request.tenant)
+        return Response(
+            build_business_settings_payload(request.tenant, prefs),
+            status=status.HTTP_200_OK,
+        )
+
+
+class BusinessSettingsAddressView(APIView):
+    permission_classes = [HasTenantPermission]
+    required_permissions = ('settings.update',)
+
+    @extend_schema(
+        tags=['Settings'],
+        operation_id='tenants_settings_address_update',
+        request=UpdateSettingsAddressSerializer,
+        responses={200: BusinessSettingsSerializer},
+    )
+    def patch(self, request: Request, tenant_id: str) -> Response:
+        serializer = UpdateSettingsAddressSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        for field, value in serializer.validated_data.items():
+            setattr(request.tenant, field, value)
+        request.tenant.save()
+        prefs = get_or_create_notification_preferences(request.tenant)
+        return Response(
+            build_business_settings_payload(request.tenant, prefs),
+            status=status.HTTP_200_OK,
+        )
+
+
+class BusinessSettingsTaxView(APIView):
+    permission_classes = [HasTenantPermission]
+    required_permissions = ('settings.update',)
+
+    @extend_schema(
+        tags=['Settings'],
+        operation_id='tenants_settings_tax_update',
+        request=UpdateSettingsTaxSerializer,
+        responses={200: BusinessSettingsSerializer},
+    )
+    def patch(self, request: Request, tenant_id: str) -> Response:
+        serializer = UpdateSettingsTaxSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        for field, value in serializer.validated_data.items():
+            setattr(request.tenant, field, value)
+        request.tenant.save()
+        prefs = get_or_create_notification_preferences(request.tenant)
+        return Response(
+            build_business_settings_payload(request.tenant, prefs),
+            status=status.HTTP_200_OK,
+        )
+
+
+class BusinessSettingsRegionalView(APIView):
+    permission_classes = [HasTenantPermission]
+    required_permissions = ('settings.update',)
+
+    @extend_schema(
+        tags=['Settings'],
+        operation_id='tenants_settings_regional_update',
+        request=UpdateSettingsRegionalSerializer,
+        responses={200: BusinessSettingsSerializer},
+    )
+    def patch(self, request: Request, tenant_id: str) -> Response:
+        serializer = UpdateSettingsRegionalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        for field, value in serializer.validated_data.items():
+            setattr(request.tenant, field, value)
+        request.tenant.save()
+        prefs = get_or_create_notification_preferences(request.tenant)
+        return Response(
+            build_business_settings_payload(request.tenant, prefs),
+            status=status.HTTP_200_OK,
+        )
+
+
+class BusinessSettingsNotificationsView(APIView):
+    permission_classes = [HasTenantPermission]
+    required_permissions = ('settings.update',)
+
+    @extend_schema(
+        tags=['Settings'],
+        operation_id='tenants_settings_notifications_update',
+        request=UpdateSettingsNotificationsSerializer,
+        responses={200: BusinessSettingsSerializer},
+    )
+    def patch(self, request: Request, tenant_id: str) -> Response:
+        serializer = UpdateSettingsNotificationsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        prefs = get_or_create_notification_preferences(request.tenant)
+        for field, value in serializer.validated_data.items():
+            setattr(prefs, field, value)
+        prefs.save()
+        return Response(
+            build_business_settings_payload(request.tenant, prefs),
+            status=status.HTTP_200_OK,
+        )

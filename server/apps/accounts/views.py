@@ -4,6 +4,7 @@ from django.utils import timezone
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers as drf_serializers
 from rest_framework import status
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -11,8 +12,11 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from apps.core.services import get_or_create_platform_settings
 from apps.tenancy.models import BusinessMembership
 from apps.tenancy.serializers import UserBusinessMembershipSerializer
+from shared.exceptions import AppBaseException
+from shared.storage.service import SupabaseStorageService
 
 from .authentication import _enforce_csrf
 from .cookies import clear_auth_cookies, set_auth_cookies
@@ -58,14 +62,31 @@ class RegisterView(APIView):
         },
     )
     def post(self, request: Request) -> Response:
+        platform_settings = get_or_create_platform_settings()
+        if not platform_settings.allow_self_registration:
+            raise AppBaseException(
+                'Self-registration is currently disabled by platform administration.',
+                code='SELF_REGISTRATION_DISABLED',
+                status_code=403,
+            )
+
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user, _ = register_user_account(serializer.validated_data)
+        verification_required = platform_settings.require_email_verification
+        if not verification_required and not user.email_verified:
+            user.email_verified = True
+            user.save(update_fields=['email_verified', 'updated_at'])
+
         return Response(
             {
                 'user': UserSerializer(user).data,
-                'verification_required': True,
-                'message': 'Account created. Check your email for the 6-digit verification code.',
+                'verification_required': verification_required,
+                'message': (
+                    'Account created. Check your email for the 6-digit verification code.'
+                    if verification_required
+                    else 'Account created successfully.'
+                ),
             },
             status=status.HTTP_201_CREATED,
         )
@@ -390,3 +411,42 @@ class ResetPasswordView(APIView):
             new_password=serializer.validated_data['password'],
         )
         return Response({'message': 'Password has been reset successfully.'}, status=status.HTTP_200_OK)
+
+
+class AvatarUploadView(APIView):
+    """Upload authenticated user's profile avatar directly to Supabase Storage (`business-public`)."""
+
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser, FormParser]
+
+    @extend_schema(
+        tags=['Auth'],
+        operation_id='auth_avatar_upload',
+        request=inline_serializer(
+            'AvatarUploadRequest',
+            fields={'file': drf_serializers.ImageField()},
+        ),
+        responses={200: UserSerializer},
+    )
+    def post(self, request: Request) -> Response:
+        uploaded = request.FILES.get('file')
+        if uploaded is None:
+            raise AppBaseException('No image file supplied.', code='FILE_REQUIRED', status_code=400)
+
+        svc = SupabaseStorageService()
+        meta = svc.upload_file(
+            tenant_id=f'user-{request.user.id}',
+            category='employees',
+            filename=uploaded.name,
+            file_obj=uploaded,
+            content_type=getattr(uploaded, 'content_type', '') or 'application/octet-stream',
+            uploaded_by_id=str(request.user.id),
+            associated_model='accounts.User',
+            associated_object_id=str(request.user.id),
+            visibility='public',
+        )
+        public_url = svc.get_public_url(bucket=meta.storage_bucket, path=meta.storage_path)
+        request.user.avatar_file_id = meta.id
+        request.user.avatar_url = public_url
+        request.user.save(update_fields=['avatar_file_id', 'avatar_url', 'updated_at'])
+        return Response(UserSerializer(request.user).data, status=status.HTTP_200_OK)

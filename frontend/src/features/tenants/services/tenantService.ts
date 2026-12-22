@@ -30,6 +30,10 @@ export const tenantService = {
     return apiGet<Tenant>(API_ENDPOINTS.tenants.detail(tenantId));
   },
 
+  async updateBusiness(tenantId: string, payload: Partial<Tenant>): Promise<Tenant> {
+    return apiPatch<Tenant, Partial<Tenant>>(API_ENDPOINTS.tenants.update(tenantId), payload);
+  },
+
   async listBranches(tenantId: string): Promise<Branch[]> {
     return apiGet<Branch[]>(API_ENDPOINTS.tenants.branches(tenantId));
   },
