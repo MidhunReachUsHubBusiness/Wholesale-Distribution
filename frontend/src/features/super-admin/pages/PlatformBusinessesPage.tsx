@@ -81,7 +81,7 @@ export const PlatformBusinessesPage: React.FC = () => {
       cell: (row) => (
         <div>
           <Link
-            to={`/admin/businesses/${row.id}`}
+            to={`/platform/businesses/${row.id}`}
             className="font-medium text-slate-900 hover:underline dark:text-zinc-100"
           >
             {row.name}
@@ -163,7 +163,7 @@ export const PlatformBusinessesPage: React.FC = () => {
 
         return (
           <div className="flex items-center justify-end gap-1">
-            <Link to={`/admin/businesses/${row.id}`}>
+            <Link to={`/platform/businesses/${row.id}`}>
               <Button variant="ghost" size="xs">
                 Inspect
               </Button>
@@ -230,7 +230,7 @@ export const PlatformBusinessesPage: React.FC = () => {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <Link
-                    to={`/admin/businesses/${row.id}`}
+                    to={`/platform/businesses/${row.id}`}
                     className="text-sm font-semibold text-slate-900 dark:text-zinc-100"
                   >
                     {row.name}
@@ -244,7 +244,7 @@ export const PlatformBusinessesPage: React.FC = () => {
                 </Badge>
               </div>
               <div className="flex justify-end gap-2">
-                <Link to={`/admin/businesses/${row.id}`}>
+                <Link to={`/platform/businesses/${row.id}`}>
                   <Button variant="outline" size="xs">
                     Details
                   </Button>

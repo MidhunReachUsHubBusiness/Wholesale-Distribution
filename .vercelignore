@@ -1,0 +1,25 @@
+# Local environment files (never upload secrets; frontend/.env.production is public and kept)
+**/.env
+**/.env.local
+**/.env.*.local
+**/.env.development*
+
+# Virtual environments, package caches, and JS/Python build artifacts
+**/venv
+**/.venv
+**/node_modules
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Generated outputs (built cleanly in Vercel CI)
+frontend/dist
+server/staticfiles
+server/media
+*.log
+*.sqlite3
+*.db
+celerybeat-schedule*
+.git

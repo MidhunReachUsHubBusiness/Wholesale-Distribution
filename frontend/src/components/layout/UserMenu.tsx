@@ -57,7 +57,7 @@ export const UserMenu: React.FC<UserMenuProps> = ({ context = 'workspace' }) => 
       id: 'platform-admin',
       label: 'Platform Admin Console',
       icon: <ShieldAlert className="h-3.5 w-3.5" />,
-      onClick: () => navigate('/admin/dashboard'),
+      onClick: () => navigate('/platform/dashboard'),
     });
   }
 

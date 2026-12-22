@@ -83,7 +83,7 @@ export const LoginPage: React.FC = () => {
       }
 
       if (user.isPlatformAdmin && memberships.length === 0) {
-        navigate('/admin/dashboard', { replace: true });
+        navigate('/platform/dashboard', { replace: true });
       } else if (memberships.length === 1) {
         navigate('/app/dashboard', { replace: true });
       } else {

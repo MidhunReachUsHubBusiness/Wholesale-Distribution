@@ -314,7 +314,7 @@ export const WorkspaceLayout: React.FC = () => {
           <div className="flex items-center gap-2 shrink-0">
             {user?.isPlatformAdmin && (
               <Link
-                to="/admin/dashboard"
+                to="/platform/dashboard"
                 className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/40 dark:text-indigo-300"
               >
                 <ShieldAlert className="h-3.5 w-3.5" />

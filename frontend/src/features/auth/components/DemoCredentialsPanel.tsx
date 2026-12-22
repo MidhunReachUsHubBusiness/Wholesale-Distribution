@@ -30,7 +30,7 @@ const PRESETS: DemoAccountPreset[] = [
   },
   {
     label: 'Elena Vance',
-    roleHint: 'SaaS Platform Owner (/admin)',
+    roleHint: 'SaaS Platform Owner (/platform)',
     email: 'admin@vantix.io',
     password: 'Admin@123',
     badge: 'Super Admin',

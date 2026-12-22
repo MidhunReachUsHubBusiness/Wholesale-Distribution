@@ -36,17 +36,17 @@ export const PlatformDashboardPage: React.FC = () => {
         description="Monitor SaaS tenant adoption, registered users, and overall platform status."
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link to="/admin/usage">
+            <Link to="/platform/usage">
               <Button variant="outline" size="sm">
                 Usage Monitor
               </Button>
             </Link>
-            <Link to="/admin/audit-logs">
+            <Link to="/platform/audit-logs">
               <Button variant="outline" size="sm">
                 Audit Logs
               </Button>
             </Link>
-            <Link to="/admin/businesses">
+            <Link to="/platform/businesses">
               <Button variant="outline" size="sm" rightIcon={<ArrowRight className="h-3.5 w-3.5" />}>
                 View All Tenants
               </Button>
@@ -113,7 +113,7 @@ export const PlatformDashboardPage: React.FC = () => {
               <div>
                 <div className="flex items-center gap-2">
                   <Link
-                    to={`/admin/businesses/${biz.id}`}
+                    to={`/platform/businesses/${biz.id}`}
                     className="text-sm font-medium text-slate-900 hover:underline dark:text-zinc-100"
                   >
                     {biz.name}

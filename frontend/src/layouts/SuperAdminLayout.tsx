@@ -18,9 +18,9 @@ export const SuperAdminLayout: React.FC = () => {
   }, [location.pathname]);
 
   const breadcrumbs = React.useMemo<BreadcrumbItem[]>(() => {
-    const items: BreadcrumbItem[] = [{ label: 'Platform Admin', href: '/admin/dashboard' }];
-    if (location.pathname.startsWith('/admin/businesses/')) {
-      items.push({ label: 'Businesses', href: '/admin/businesses' });
+    const items: BreadcrumbItem[] = [{ label: 'Platform Admin', href: '/platform/dashboard' }];
+    if (location.pathname.startsWith('/platform/businesses/')) {
+      items.push({ label: 'Businesses', href: '/platform/businesses' });
       items.push({ label: 'Business Details' });
       return items;
     }
@@ -36,7 +36,7 @@ export const SuperAdminLayout: React.FC = () => {
   const renderSidebar = () => (
     <div className="flex h-full flex-col">
       <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4 dark:border-zinc-800">
-        <Link to="/admin/dashboard">
+        <Link to="/platform/dashboard">
           <Logo subtitle="Platform Console" />
         </Link>
         <Badge variant="accent">SaaS</Badge>

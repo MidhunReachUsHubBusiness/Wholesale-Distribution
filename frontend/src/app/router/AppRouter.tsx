@@ -536,7 +536,7 @@ const RootEntryRedirect: React.FC = () => {
   }
 
   if (user.isPlatformAdmin && memberships.length === 0) {
-    return <Navigate to="/admin/dashboard" replace />;
+    return <Navigate to="/platform/dashboard" replace />;
   }
 
   if (activeTenantId) {
@@ -1362,9 +1362,9 @@ export const AppRouter: React.FC = () => {
             </Route>
 
             {/* SaaS Platform Owner / Super Admin Routes (Separated from Tenant Routes) */}
-            <Route path="/admin" element={<SuperAdminGuard />}>
+            <Route path="/platform" element={<SuperAdminGuard />}>
               <Route element={<SuperAdminLayout />}>
-                <Route index element={<Navigate to="/admin/dashboard" replace />} />
+                <Route index element={<Navigate to="/platform/dashboard" replace />} />
                 <Route path="dashboard" element={<PlatformDashboardPage />} />
                 <Route path="businesses" element={<PlatformBusinessesPage />} />
                 <Route path="businesses/:tenantId" element={<PlatformBusinessDetailPage />} />

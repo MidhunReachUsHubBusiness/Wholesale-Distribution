@@ -19,7 +19,7 @@ export const TenantSelectionLayout: React.FC = () => {
 
         <div className="flex items-center gap-2.5">
           {user?.isPlatformAdmin && (
-            <Link to="/admin/dashboard">
+            <Link to="/platform/dashboard">
               <Button variant="outline" size="sm" leftIcon={<ShieldAlert className="h-3.5 w-3.5" />}>
                 Platform Admin
               </Button>

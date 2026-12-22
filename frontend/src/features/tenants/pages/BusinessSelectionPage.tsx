@@ -73,7 +73,7 @@ export const BusinessSelectionPage: React.FC = () => {
           title="SaaS Platform Administrator Access"
           message="You have SaaS Platform Owner privileges. Manage platform-wide tenants, users, and settings from the Super Admin console."
           action={
-            <Link to="/admin/dashboard">
+            <Link to="/platform/dashboard">
               <Button size="sm" leftIcon={<ShieldAlert className="h-3.5 w-3.5" />}>
                 Open Platform Console
               </Button>

@@ -56,7 +56,7 @@ export const PlatformBusinessDetailPage: React.FC = () => {
         }
         actions={
           <>
-            <Link to="/admin/businesses">
+            <Link to="/platform/businesses">
               <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}>
                 All Businesses
               </Button>
