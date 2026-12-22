@@ -6,7 +6,7 @@ Prevents Django from ever saving business files onto local server disk or `MEDIA
 
 from io import BytesIO
 import mimetypes
-from typing import Any, Optional
+from typing import Optional
 
 from django.conf import settings
 from django.core.files.base import ContentFile, File
@@ -43,7 +43,7 @@ class SupabaseDjangoStorage(Storage):
             return parts[1]
         raise ValueError('Storage object name must carry a validated tenants/{tenant_id}/... prefix.')
 
-    def _open(self, name: str, mode: str = 'rb') -> File[bytes]:
+    def _open(self, name: str, mode: str = 'rb') -> File:
         tenant_id = self._extract_tenant_from_name(name)
         data = SupabaseStorageService().download_file(
             tenant_id=tenant_id,
@@ -52,7 +52,7 @@ class SupabaseDjangoStorage(Storage):
         )
         return ContentFile(data, name=name)
 
-    def _save(self, name: str, content: File[Any]) -> str:
+    def _save(self, name: str, content: File) -> str:
         tenant_id = self._extract_tenant_from_name(name)
         parts = str(name).replace('\\', '/').lstrip('/').split('/')
         category = parts[2].replace('-', '_') if len(parts) > 2 else 'business_docs'
