@@ -344,6 +344,16 @@ class Phase4AccountingDatabaseTests(APITestCase):
             format='json',
         ).json()
 
+        recon_before = self.client.get(
+            f'/api/v1/tenants/{self.tenant.id}/finance/reconciliation/lines/',
+            {'bankAccountId': bank_id},
+        )
+        self.assertEqual(recon_before.status_code, status.HTTP_200_OK)
+        recon_payload = recon_before.json()
+        self.assertIn('lines', recon_payload)
+        self.assertIn('candidateJournals', recon_payload)
+        self.assertTrue(any(j['id'] == cap_je['id'] for j in recon_payload['candidateJournals']))
+
         self.assertEqual(
             self.client.post(f'/api/v1/tenants/{self.tenant.id}/finance/reconciliation/lines/{stmt1["id"]}/match/', {'journalId': cap_je['id']}, format='json').status_code,
             200,
@@ -364,4 +374,8 @@ class Phase4AccountingDatabaseTests(APITestCase):
             format='json',
         )
         self.assertEqual(rev.status_code, status.HTTP_200_OK)
+        rev_data = rev.json()
+        self.assertEqual(rev_data['original']['id'], cap_je['id'])
+        self.assertEqual(rev_data['original']['status'], 'reversed')
+        self.assertEqual(rev_data['reversal']['reversedJournalId'], cap_je['id'])
         self.assertEqual(JournalEntry.objects.get(id=cap_je['id']).status, JournalEntry.Status.REVERSED)

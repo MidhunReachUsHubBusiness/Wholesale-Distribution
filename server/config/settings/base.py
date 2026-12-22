@@ -14,6 +14,7 @@ from corsheaders.defaults import default_headers
 from decouple import Config, Csv, RepositoryEnv
 
 from shared.utilities.db import build_supabase_postgres_config
+from shared.utilities.email import build_email_settings
 
 # server/
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -190,6 +191,9 @@ REST_FRAMEWORK = {
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'DEFAULT_PAGINATION_CLASS': 'shared.utilities.pagination.StandardResultsSetPagination',
     'PAGE_SIZE': 25,
+    'DEFAULT_THROTTLE_RATES': {
+        'auth_resend_verification': config('AUTH_RESEND_VERIFICATION_THROTTLE_RATE', default='20/hour'),
+    },
     'EXCEPTION_HANDLER': 'shared.exceptions.custom_exception_handler',
     'COERCE_DECIMAL_TO_STRING': True,
     'DATETIME_FORMAT': 'iso-8601',
@@ -298,12 +302,12 @@ SPECTACULAR_SETTINGS = {
 # CORS & CSRF headers matching React frontend Axios client (X-Tenant-ID, X-CSRFToken, Idempotency-Key)
 CORS_ALLOWED_ORIGINS = config(
     'CORS_ALLOWED_ORIGINS',
-    default='http://localhost:5173,http://127.0.0.1:5173',
+    default='http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174',
     cast=Csv(),
 )
 CSRF_TRUSTED_ORIGINS = config(
     'CSRF_TRUSTED_ORIGINS',
-    default='http://localhost:5173,http://127.0.0.1:5173',
+    default='http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174',
     cast=Csv(),
 )
 CORS_ALLOW_CREDENTIALS = True
@@ -333,11 +337,35 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
-EMAIL_BACKEND = config(
-    'DJANGO_EMAIL_BACKEND',
-    default='django.core.mail.backends.console.EmailBackend',
+_EMAIL_CFG = build_email_settings(config, production=False)
+EMAIL_BACKEND = _EMAIL_CFG['EMAIL_BACKEND']
+EMAIL_HOST = _EMAIL_CFG['EMAIL_HOST']
+EMAIL_PORT = _EMAIL_CFG['EMAIL_PORT']
+EMAIL_HOST_USER = _EMAIL_CFG['EMAIL_HOST_USER']
+EMAIL_HOST_PASSWORD = _EMAIL_CFG['EMAIL_HOST_PASSWORD']
+EMAIL_USE_TLS = _EMAIL_CFG['EMAIL_USE_TLS']
+EMAIL_USE_SSL = _EMAIL_CFG['EMAIL_USE_SSL']
+EMAIL_TIMEOUT = _EMAIL_CFG['EMAIL_TIMEOUT']
+DEFAULT_FROM_NAME = _EMAIL_CFG['DEFAULT_FROM_NAME']
+DEFAULT_FROM_EMAIL = _EMAIL_CFG['DEFAULT_FROM_EMAIL']
+SERVER_EMAIL = _EMAIL_CFG['SERVER_EMAIL']
+
+EMAIL_VERIFICATION_CODE_TTL_MINUTES = max(
+    1,
+    config('EMAIL_VERIFICATION_CODE_TTL_MINUTES', default=15, cast=int),
 )
-DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='noreply@example.com')
+EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS = max(
+    0,
+    config('EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS', default=60, cast=int),
+)
+EMAIL_VERIFICATION_MAX_RESENDS_PER_HOUR = max(
+    1,
+    config('EMAIL_VERIFICATION_MAX_RESENDS_PER_HOUR', default=5, cast=int),
+)
+EMAIL_VERIFICATION_MAX_ATTEMPTS = max(
+    1,
+    config('EMAIL_VERIFICATION_MAX_ATTEMPTS', default=5, cast=int),
+)
 
 LOGGING = {
     'version': 1,

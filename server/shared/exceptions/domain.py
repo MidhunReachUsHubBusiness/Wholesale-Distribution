@@ -59,3 +59,12 @@ class StorageOperationError(AppBaseException):
     status_code = status.HTTP_502_BAD_GATEWAY
     default_code = 'STORAGE_PROVIDER_ERROR'
     default_detail = 'Supabase Storage operation failed.'
+
+
+class EmailDeliveryError(AppBaseException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_code = 'EMAIL_DELIVERY_FAILED'
+    default_detail = (
+        'We could not deliver the verification email right now. '
+        'Please try again in a few moments.'
+    )

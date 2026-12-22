@@ -9,6 +9,22 @@ Never commit `.env` files containing credentials. Both `server/.env` and `fronte
 - **Django Core**: `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_TIME_ZONE`
 - **Supabase PostgreSQL**: `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE=require` (or `DATABASE_URL`) — uses `django.db.backends.postgresql` (Supavisor Session Pooler port `5432` supported).
 - **Supabase Storage**: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET_PRIVATE=business-private`, `SUPABASE_STORAGE_BUCKET_PUBLIC=business-public`
+- **Transactional Email / SMTP** *(backend only — never expose to React frontend)*:
+  - `DJANGO_EMAIL_BACKEND`: `django.core.mail.backends.smtp.EmailBackend` (mandatory transactional backend in production; console/dummy/locmem backends are rejected when `DJANGO_ENV=production`)
+  - `EMAIL_HOST`: SMTP provider hostname (e.g., `smtp.resend.com`, `smtp.sendgrid.net`, `smtp-relay.brevo.com`, `email-smtp.<region>.amazonaws.com`, `smtp.gmail.com`)
+  - `EMAIL_PORT`: `587` (STARTTLS) or `465` (SSL)
+  - `EMAIL_HOST_USER`: SMTP username / API key user
+  - `EMAIL_HOST_PASSWORD`: SMTP password / app password / API key secret
+  - `EMAIL_USE_TLS`: `True` for port `587` STARTTLS (`EMAIL_USE_SSL=False`; mutually exclusive)
+  - `EMAIL_USE_SSL`: `False` (`True` only for implicit SSL port `465` with `EMAIL_USE_TLS=False`)
+  - `EMAIL_TIMEOUT`: socket timeout in seconds (`10` dev / `15` prod default)
+  - `DEFAULT_FROM_NAME`: sender display name (e.g., `Vantix Wholesale OS`)
+  - `DEFAULT_FROM_EMAIL`: verified sender address (e.g., `no-reply@yourdomain.com`)
+  - `EMAIL_VERIFICATION_CODE_TTL_MINUTES`: verification OTP lifetime in minutes (default `15`)
+  - `EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS`: per-email minimum resend cooldown in seconds (default `60`)
+  - `EMAIL_VERIFICATION_MAX_RESENDS_PER_HOUR`: maximum verification resends per email per hour (default `5`)
+  - `EMAIL_VERIFICATION_MAX_ATTEMPTS`: max OTP attempts before requiring a new code (default `5`)
+  - `AUTH_RESEND_VERIFICATION_THROTTLE_RATE`: DRF endpoint IP rate limit (default `20/hour`)
 - **JWT & Cookies**: `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `JWT_ACCESS_TOKEN_LIFETIME_MINUTES`, `JWT_REFRESH_TOKEN_LIFETIME_DAYS`, `AUTH_USE_HTTPONLY_COOKIE`
 - **Celery / Redis**: `REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`
 

@@ -1,5 +1,4 @@
 from django.conf import settings
-from django.core.mail import send_mail
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers as drf_serializers
@@ -8,6 +7,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -20,7 +20,7 @@ from shared.storage.service import SupabaseStorageService
 
 from .authentication import _enforce_csrf
 from .cookies import clear_auth_cookies, set_auth_cookies
-from .models import EmailVerificationCode, User
+from .models import User
 from .serializers import (
     ChangePasswordSerializer,
     ForgotPasswordSerializer,
@@ -38,6 +38,7 @@ from .services import (
     initiate_password_reset,
     issue_jwt_pair,
     register_user_account,
+    resend_verification_code,
     revoke_all_user_refresh_tokens,
     verify_user_email,
 )
@@ -72,11 +73,11 @@ class RegisterView(APIView):
 
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user, _ = register_user_account(serializer.validated_data)
         verification_required = platform_settings.require_email_verification
-        if not verification_required and not user.email_verified:
-            user.email_verified = True
-            user.save(update_fields=['email_verified', 'updated_at'])
+        user, _ = register_user_account(
+            serializer.validated_data,
+            require_verification=verification_required,
+        )
 
         return Response(
             {
@@ -131,6 +132,8 @@ class VerifyEmailView(APIView):
 class ResendVerificationView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'auth_resend_verification'
 
     @extend_schema(
         tags=['Auth'],
@@ -145,17 +148,7 @@ class ResendVerificationView(APIView):
     def post(self, request: Request) -> Response:
         serializer = ResendVerificationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        email = serializer.validated_data['email'].strip().lower()
-        user = User.objects.filter(email__iexact=email, email_verified=False).first()
-        if user is not None:
-            _, raw_code = EmailVerificationCode.issue_for_user(user)
-            send_mail(
-                subject='New verification code - Vantix Wholesale OS',
-                message=f'Your new email verification code is: {raw_code}',
-                from_email=settings.DEFAULT_FROM_EMAIL,
-                recipient_list=[user.email],
-                fail_silently=True,
-            )
+        resend_verification_code(email=serializer.validated_data['email'])
         return Response(
             {'message': 'If your account awaits verification, a new verification code has been sent.'},
             status=status.HTTP_200_OK,

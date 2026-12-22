@@ -365,8 +365,15 @@ class JournalEntryActionView(APIView):
                 allow_soft_closed_override=vd['allow_soft_closed_override'],
                 has_period_override_perm=has_override,
             )
-            rev = JournalEntry.objects.filter(id=rev.id).select_related('period', 'reversed_journal').prefetch_related('lines__account', 'reversed_by_entries').get()
-            return Response(JournalEntrySerializer(rev).data, status=status.HTTP_200_OK)
+            orig_refreshed = JournalEntry.objects.filter(id=je.id).select_related('period', 'reversed_journal').prefetch_related('lines__account', 'reversed_by_entries').get()
+            rev_refreshed = JournalEntry.objects.filter(id=rev.id).select_related('period', 'reversed_journal').prefetch_related('lines__account', 'reversed_by_entries').get()
+            return Response(
+                {
+                    'original': JournalEntrySerializer(orig_refreshed).data,
+                    'reversal': JournalEntrySerializer(rev_refreshed).data,
+                },
+                status=status.HTTP_200_OK,
+            )
         elif action == 'discard':
             if je.status != JournalEntry.Status.DRAFT:
                 raise AppBaseException('Posted or reversed journals are immutable and cannot be deleted; use reversal instead.', code='JOURNAL_IMMUTABLE', status_code=409)
@@ -556,14 +563,50 @@ class StatementLineListCreateView(APIView):
         tags=['Finance'],
         operation_id='tenants_finance_reconciliation_lines_list',
         parameters=[OpenApiParameter('bankAccountId', str, required=False)],
-        responses={200: BankStatementLineSerializer(many=True)},
+        responses={200: OpenApiTypes.OBJECT},
     )
     def get(self, request: Request, tenant_id: str) -> Response:
-        qs = BankStatementLine.objects.filter(tenant=request.tenant).select_related('matched_journal')
+        qs = (
+            BankStatementLine.objects.filter(tenant=request.tenant)
+            .select_related('matched_journal')
+            .order_by('-statement_date', '-created_at')
+        )
         ba_id = (request.query_params.get('bankAccountId') or '').strip()
         if ba_id and ba_id != 'all':
             qs = qs.filter(bank_account_id=ba_id)
-        return Response(BankStatementLineSerializer(qs, many=True).data, status=status.HTTP_200_OK)
+
+        matched_journal_ids = list(
+            BankStatementLine.objects.filter(
+                tenant=request.tenant,
+                status=BankStatementLine.Status.MATCHED,
+                matched_journal__isnull=False,
+            ).values_list('matched_journal_id', flat=True)
+        )
+        ba_qs = CashBankAccount.objects.filter(tenant=request.tenant)
+        if ba_id and ba_id != 'all':
+            ba_qs = ba_qs.filter(id=ba_id)
+        bank_gl_ids = list(ba_qs.values_list('gl_account_id', flat=True))
+
+        candidate_journals = (
+            JournalEntry.objects.filter(
+                tenant=request.tenant,
+                status=JournalEntry.Status.POSTED,
+                lines__account_id__in=bank_gl_ids,
+            )
+            .exclude(id__in=matched_journal_ids)
+            .distinct()
+            .select_related('period', 'reversed_journal')
+            .prefetch_related('lines__account', 'reversed_by_entries')
+            .order_by('-entry_date', '-created_at')
+        )
+
+        return Response(
+            {
+                'lines': BankStatementLineSerializer(qs, many=True).data,
+                'candidate_journals': JournalEntrySerializer(candidate_journals, many=True).data,
+            },
+            status=status.HTTP_200_OK,
+        )
 
     @extend_schema(tags=['Finance'], operation_id='tenants_finance_reconciliation_lines_create', request=CreateStatementLineSerializer, responses={201: BankStatementLineSerializer})
     @transaction.atomic
