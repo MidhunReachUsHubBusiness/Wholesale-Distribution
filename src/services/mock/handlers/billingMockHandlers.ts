@@ -879,7 +879,10 @@ export function handleBillingMockRoute(
   if (cnMatch && method === 'GET') {
     const tenantId = cnMatch[1]!;
     const user = requireAuthUser(config);
-    requireTenantMembership(config, user, tenantId, 'returns.view');
+    const membership = requireTenantMembership(config, user, tenantId) as { permissions: PermissionCode[] };
+    if (!hasAnyPermission(membership.permissions, ['returns.view', 'finance.view_subledgers', 'sales.view'])) {
+      throw makeError(config, 403, 'PERMISSION_DENIED', 'Insufficient permission to view credit notes.');
+    }
     return {
       matched: true,
       data: db.creditNotes
@@ -892,7 +895,10 @@ export function handleBillingMockRoute(
   if (dnMatch && method === 'GET') {
     const tenantId = dnMatch[1]!;
     const user = requireAuthUser(config);
-    requireTenantMembership(config, user, tenantId, 'returns.view');
+    const membership = requireTenantMembership(config, user, tenantId) as { permissions: PermissionCode[] };
+    if (!hasAnyPermission(membership.permissions, ['returns.view', 'finance.view_subledgers', 'purchases.view'])) {
+      throw makeError(config, 403, 'PERMISSION_DENIED', 'Insufficient permission to view debit notes.');
+    }
     return {
       matched: true,
       data: db.debitNotes

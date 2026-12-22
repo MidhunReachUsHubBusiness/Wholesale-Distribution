@@ -1005,10 +1005,33 @@ export const AppRouter: React.FC = () => {
                   }
                 />
                 <Route
+                  path="finance/cash-flow"
+                  element={
+                    <PermissionGuard anyOf={['finance.view_reports']}>
+                      <FinancialReportsPage defaultTab="cashflow" />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
                   path="finance/subledgers"
                   element={
                     <PermissionGuard anyOf={['finance.view_subledgers']}>
                       <ReceivablesPayablesPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/collections"
+                  element={
+                    <PermissionGuard
+                      anyOf={[
+                        'finance.view_subledgers',
+                        'sales.record_payments',
+                        'purchases.record_payments',
+                        'finance.view',
+                      ]}
+                    >
+                      <ReceivablesPayablesPage defaultTab="payments" />
                     </PermissionGuard>
                   }
                 />

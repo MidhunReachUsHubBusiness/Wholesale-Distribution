@@ -18,6 +18,7 @@ import type { Phase2HandlerContext } from '../phase2Handlers';
 import {
   AccountingDomainError,
   buildCashBankAccountsView,
+  buildCashFlowStatement,
   buildFinancialStatements,
   buildFinanceDashboardMetrics,
   buildGeneralLedger,
@@ -442,6 +443,16 @@ export function handleFinanceMockRoute(
     return { matched: true, data: buildFinancialStatements(db, tenantId, dateFrom, dateTo) };
   }
 
+  const cfMatch = path.match(/^\/tenants\/([^/]+)\/finance\/reports\/cash-flow\/$/);
+  if (cfMatch && method === 'GET') {
+    const tenantId = cfMatch[1]!;
+    const user = requireAuthUser(config);
+    requireAnyPerm(ctx, user, tenantId, ['finance.view_reports', 'finance.view']);
+    const dateFrom = (params.dateFrom as string | undefined) ?? query.get('dateFrom') ?? '2026-04-01';
+    const dateTo = (params.dateTo as string | undefined) ?? query.get('dateTo') ?? '2026-12-31';
+    return { matched: true, data: buildCashFlowStatement(db, tenantId, dateFrom, dateTo) };
+  }
+
   // ======================== AR / AP SUBLEDGERS ========================
   const subledgersMatch = path.match(/^\/tenants\/([^/]+)\/finance\/subledgers\/$/);
   if (subledgersMatch && method === 'GET') {
@@ -558,6 +569,11 @@ export function handleFinanceMockRoute(
       }
       lines = [...lines].sort((a, b) => b.statementDate.localeCompare(a.statementDate));
 
+      const matchedJournalIds = new Set(
+        db.bankStatementLines
+          .filter((l) => l.tenantId === tenantId && l.status === 'matched' && l.matchedJournalId)
+          .map((l) => l.matchedJournalId!),
+      );
       const bankGlIds = new Set(
         db.cashBankAccounts
           .filter((b) => b.tenantId === tenantId && (bankAccountId === 'all' || b.id === bankAccountId))
@@ -568,6 +584,7 @@ export function handleFinanceMockRoute(
           (j) =>
             j.tenantId === tenantId &&
             j.status === 'posted' &&
+            !matchedJournalIds.has(j.id) &&
             j.lines.some((l) => bankGlIds.has(l.accountId)),
         )
         .sort((a, b) => b.entryDate.localeCompare(a.entryDate));
@@ -612,11 +629,36 @@ export function handleFinanceMockRoute(
     if (!line) throw makeError(config, 404, 'STATEMENT_LINE_NOT_FOUND', 'Statement line not found.');
 
     if (action === 'match') {
+      if (line.status !== 'unmatched') {
+        throw makeError(
+          config,
+          409,
+          'STATEMENT_LINE_ALREADY_RECONCILED',
+          `Statement line is already ${line.status}; unmatch it before linking another journal.`,
+        );
+      }
+
       const body = parseBody<{ journalId: string }>(config.data);
       const journal = db.journalEntries.find(
         (j) => j.id === body.journalId && j.tenantId === tenantId && j.status === 'posted',
       );
       if (!journal) throw makeError(config, 404, 'JOURNAL_NOT_FOUND', 'Select a posted journal entry.');
+
+      const existingMatch = db.bankStatementLines.find(
+        (l) =>
+          l.tenantId === tenantId &&
+          l.id !== line.id &&
+          l.status === 'matched' &&
+          l.matchedJournalId === journal.id,
+      );
+      if (existingMatch) {
+        throw makeError(
+          config,
+          409,
+          'JOURNAL_ALREADY_MATCHED',
+          `Journal ${journal.journalNumber} is already matched to statement line "${existingMatch.reference || existingMatch.description}".`,
+        );
+      }
 
       const bank = db.cashBankAccounts.find((b) => b.id === line.bankAccountId);
       const matchingGlLines = journal.lines.filter((l) => l.accountId === bank?.glAccountId);
@@ -658,6 +700,14 @@ export function handleFinanceMockRoute(
     }
 
     if (action === 'exclude') {
+      if (line.status === 'matched') {
+        throw makeError(
+          config,
+          409,
+          'STATEMENT_LINE_ALREADY_RECONCILED',
+          'Unmatch the statement line before excluding it.',
+        );
+      }
       line.status = 'excluded';
       return { matched: true, data: line };
     }
@@ -692,8 +742,36 @@ export function handleFinanceMockRoute(
     if (method === 'POST') {
       requireTenantMembership(config, user, tenantId, 'finance.manage_expenses');
       const body = parseBody<CreateExpenseVoucherPayload>(config.data);
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:expense:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       if (body.postImmediately) {
         requireTenantMembership(config, user, tenantId, 'finance.approve_expenses');
+      }
+
+      const tenant = db.tenants.find((t) => t.id === tenantId);
+      const taxRegime = tenant?.registration.taxRegistrationType ?? 'Regular GST';
+      const gstRate = Number(body.gstRate || 0);
+      if (gstRate > 0 && (taxRegime === 'VAT / International' || taxRegime === 'Unregistered')) {
+        throw makeError(
+          config,
+          400,
+          'UNSUPPORTED_TAX_REGIME',
+          `Tenant registration "${taxRegime}" cannot record Indian GST (${gstRate}%) on expenses; set GST rate to 0%.`,
+        );
+      }
+
+      if (body.supplierId) {
+        const validSup = db.suppliers.find((s) => s.id === body.supplierId && s.tenantId === tenantId);
+        if (!validSup) {
+          throw makeError(
+            config,
+            404,
+            'SUPPLIER_NOT_FOUND',
+            'Selected supplier does not belong to the active business.',
+          );
+        }
       }
 
       const category = db.ledgerAccounts.find(
@@ -711,7 +789,7 @@ export function handleFinanceMockRoute(
       if (taxableMinor <= 0) {
         throw makeError(config, 400, 'INVALID_EXPENSE_AMOUNT', 'Taxable amount must be greater than zero.');
       }
-      const totalTaxMinor = Math.round((taxableMinor * Number(body.gstRate || 0)) / 100);
+      const totalTaxMinor = Math.round((taxableMinor * gstRate) / 100);
       const cgstMinor = body.supplyType === 'intra_state' ? Math.round(totalTaxMinor / 2) : 0;
       const sgstMinor = body.supplyType === 'intra_state' ? totalTaxMinor - cgstMinor : 0;
       const igstMinor = body.supplyType === 'inter_state' ? totalTaxMinor : 0;
@@ -719,11 +797,19 @@ export function handleFinanceMockRoute(
 
       const payBank =
         body.settlementMode === 'paid_immediately'
-          ? db.cashBankAccounts.find((b) => b.id === body.paymentAccountId && b.tenantId === tenantId) ??
-            db.cashBankAccounts.find((b) => b.tenantId === tenantId && b.status === 'active')
+          ? body.paymentAccountId
+            ? db.cashBankAccounts.find(
+                (b) => b.id === body.paymentAccountId && b.tenantId === tenantId && b.status === 'active',
+              )
+            : db.cashBankAccounts.find((b) => b.tenantId === tenantId && b.status === 'active')
           : undefined;
       if (body.settlementMode === 'paid_immediately' && !payBank) {
-        throw makeError(config, 400, 'PAYMENT_ACCOUNT_REQUIRED', 'Select an active Cash or Bank account.');
+        throw makeError(
+          config,
+          400,
+          'PAYMENT_ACCOUNT_REQUIRED',
+          'Select an active Cash or Bank account belonging to this business.',
+        );
       }
 
       const nowIso = new Date().toISOString();
@@ -740,8 +826,8 @@ export function handleFinanceMockRoute(
         supplierId: body.supplierId || undefined,
         description: body.description.trim(),
         supplyType: body.supplyType,
-        gstRate: Number(body.gstRate || 0),
-        taxEligibleForItc: Boolean(body.taxEligibleForItc),
+        gstRate,
+        taxEligibleForItc: taxRegime === 'Regular GST' ? Boolean(body.taxEligibleForItc) : false,
         taxableMinor,
         cgstMinor,
         sgstMinor,
@@ -768,6 +854,9 @@ export function handleFinanceMockRoute(
           syncPartySubledgerBalances(db, tenantId);
         }
         db.expenseVouchers.unshift(created);
+        if (body.idempotencyKey) {
+          db.processedIdempotencyKeys[`${tenantId}:expense:${body.idempotencyKey}`] = created;
+        }
         return { matched: true, data: created };
       } catch (err) {
         handleDomainError(ctx, err);

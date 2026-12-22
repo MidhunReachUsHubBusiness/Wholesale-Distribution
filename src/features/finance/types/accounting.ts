@@ -201,6 +201,7 @@ export interface CreateManualJournalPayload {
   memo: string;
   postImmediately?: boolean;
   allowSoftClosedOverride?: boolean;
+  idempotencyKey?: string;
   lines: Array<{
     accountId: string;
     debitAmount: DecimalString;
@@ -285,6 +286,44 @@ export interface StatementSectionLine {
   amount: DecimalString;
 }
 
+export interface CashFlowLineItem {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  subType: AccountSubType;
+  cashEffectMinor: MoneyMinor;
+  cashEffect: DecimalString;
+}
+
+export interface CashFlowStatementReport {
+  dateFrom: string;
+  dateTo: string;
+  currency: string;
+  netProfitMinor: MoneyMinor;
+  netProfit: DecimalString;
+  workingCapitalAdjustments: CashFlowLineItem[];
+  operatingWorkingCapitalTotalMinor: MoneyMinor;
+  operatingWorkingCapitalTotal: DecimalString;
+  netCashFromOperatingMinor: MoneyMinor;
+  netCashFromOperating: DecimalString;
+  investingActivities: CashFlowLineItem[];
+  netCashFromInvestingMinor: MoneyMinor;
+  netCashFromInvesting: DecimalString;
+  financingActivities: CashFlowLineItem[];
+  netCashFromFinancingMinor: MoneyMinor;
+  netCashFromFinancing: DecimalString;
+  openingCashMinor: MoneyMinor;
+  openingCash: DecimalString;
+  netCashChangeMinor: MoneyMinor;
+  netCashChange: DecimalString;
+  closingCashMinor: MoneyMinor;
+  closingCash: DecimalString;
+  glClosingCashMinor: MoneyMinor;
+  glClosingCash: DecimalString;
+  varianceMinor: MoneyMinor;
+  reconcilesToCashAccounts: boolean;
+}
+
 export interface FinancialStatementsReport {
   dateFrom: string;
   dateTo: string;
@@ -322,6 +361,7 @@ export interface FinancialStatementsReport {
     varianceMinor: MoneyMinor;
     isBalanced: boolean;
   };
+  cashFlowStatement: CashFlowStatementReport;
 }
 
 export interface AgingBucketsMinor {
@@ -497,6 +537,7 @@ export interface CreateExpenseVoucherPayload {
   settlementMode: 'paid_immediately' | 'accounts_payable';
   paymentAccountId?: string;
   postImmediately?: boolean;
+  idempotencyKey?: string;
 }
 
 export interface GstTaxTransactionRow {

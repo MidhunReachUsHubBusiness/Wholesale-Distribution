@@ -449,6 +449,7 @@ export const WORKSPACE_NAV_GROUPS: NavGroupConfig[] = [
         matchPaths: [
           '/app/finance/trial-balance',
           '/app/finance/statements',
+          '/app/finance/cash-flow',
           '/app/finance/subledgers',
           '/app/finance/tax',
         ],
@@ -463,6 +464,12 @@ export const WORKSPACE_NAV_GROUPS: NavGroupConfig[] = [
             id: 'financial-statements',
             label: 'P&L and Balance Sheet',
             path: '/app/finance/statements',
+            requiredPermissions: ['finance.view_reports'],
+          },
+          {
+            id: 'cash-flow-statement',
+            label: 'Cash Flow Statement',
+            path: '/app/finance/cash-flow',
             requiredPermissions: ['finance.view_reports'],
           },
           {
@@ -484,14 +491,36 @@ export const WORKSPACE_NAV_GROUPS: NavGroupConfig[] = [
         label: 'Cash & Banking',
         path: '/app/finance/banking',
         icon: Wallet,
-        requiredPermissions: ['finance.manage_bank_accounts', 'finance.reconcile', 'finance.view'],
-        matchPaths: ['/app/finance/banking', '/app/finance/reconciliation'],
+        requiredPermissions: [
+          'finance.manage_bank_accounts',
+          'finance.reconcile',
+          'finance.view_subledgers',
+          'sales.record_payments',
+          'purchases.record_payments',
+          'finance.view',
+        ],
+        matchPaths: [
+          '/app/finance/banking',
+          '/app/finance/collections',
+          '/app/finance/reconciliation',
+        ],
         children: [
           {
             id: 'bank-accounts',
             label: 'Cash & Bank Accounts',
             path: '/app/finance/banking',
             requiredPermissions: ['finance.manage_bank_accounts', 'finance.view'],
+          },
+          {
+            id: 'collections-payments',
+            label: 'Collections & Payments',
+            path: '/app/finance/collections',
+            requiredPermissions: [
+              'finance.view_subledgers',
+              'sales.record_payments',
+              'purchases.record_payments',
+              'finance.view',
+            ],
           },
           {
             id: 'bank-reconciliation',

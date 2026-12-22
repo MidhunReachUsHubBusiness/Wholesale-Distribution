@@ -57,6 +57,7 @@ export const ExpensesPage: React.FC = () => {
   const [createOpen, setCreateOpen] = React.useState(false);
   const [acting, setActing] = React.useState(false);
   const [postNow, setPostNow] = React.useState(true);
+  const [expIdempKey, setExpIdempKey] = React.useState('');
 
   const loadAll = React.useCallback(() => {
     if (!activeTenantId) return;
@@ -119,6 +120,7 @@ export const ExpensesPage: React.FC = () => {
       supplierId: '',
     });
     setPostNow(can('finance.approve_expenses'));
+    setExpIdempKey(`exp-ui-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
     setCreateOpen(true);
   };
 
@@ -129,6 +131,7 @@ export const ExpensesPage: React.FC = () => {
       const created = await financeService.createExpense(activeTenantId, {
         ...values,
         postImmediately: postNow && can('finance.approve_expenses'),
+        idempotencyKey: expIdempKey || undefined,
       });
       toast.success(
         `Expense ${created.voucherNumber} ${created.status === 'posted' ? 'posted to GL' : 'saved as draft'}.`,

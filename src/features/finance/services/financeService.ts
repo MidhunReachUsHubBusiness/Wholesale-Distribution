@@ -1,6 +1,7 @@
 import type {
   BankStatementLine,
   CashBankAccount,
+  CashFlowStatementReport,
   CreateCashBankAccountPayload,
   CreateExpenseVoucherPayload,
   CreateLedgerAccountPayload,
@@ -144,6 +145,13 @@ export const financeService = {
     params?: { dateFrom?: string; dateTo?: string },
   ): Promise<FinancialStatementsReport> {
     return apiGet<FinancialStatementsReport>(API_ENDPOINTS.finance.statements(tenantId), { params });
+  },
+
+  async getCashFlowStatement(
+    tenantId: string,
+    params?: { dateFrom?: string; dateTo?: string },
+  ): Promise<CashFlowStatementReport> {
+    return apiGet<CashFlowStatementReport>(API_ENDPOINTS.finance.cashFlowStatement(tenantId), { params });
   },
 
   async getSubledger(

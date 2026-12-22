@@ -253,6 +253,7 @@ export const API_ENDPOINTS = {
     generalLedger: (tenantId: string) => `/tenants/${tenantId}/finance/reports/general-ledger/`,
     trialBalance: (tenantId: string) => `/tenants/${tenantId}/finance/reports/trial-balance/`,
     statements: (tenantId: string) => `/tenants/${tenantId}/finance/reports/statements/`,
+    cashFlowStatement: (tenantId: string) => `/tenants/${tenantId}/finance/reports/cash-flow/`,
     subledgers: (tenantId: string) => `/tenants/${tenantId}/finance/subledgers/`,
     bankAccounts: (tenantId: string) => `/tenants/${tenantId}/finance/bank-accounts/`,
     bankAccountDetail: (tenantId: string, accountId: string) =>

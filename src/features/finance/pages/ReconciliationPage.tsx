@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CheckCircle2, Link2, Plus, Unlink } from 'lucide-react';
+import { CheckCircle2, Link2, Plus, Slash, Unlink } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks';
@@ -139,6 +139,29 @@ export const ReconciliationPage: React.FC = () => {
     }
   };
 
+  const handleExclude = async (line: BankStatementLine) => {
+    if (!activeTenantId) return;
+    try {
+      await financeService.reconciliationAction(activeTenantId, line.id, 'exclude');
+      toast.success('Statement line marked as excluded.');
+      await loadData();
+    } catch (err) {
+      toast.error((err as ApiError).message || 'Failed to exclude line');
+    }
+  };
+
+  const eligibleCandidates = React.useMemo(() => {
+    if (!matchTarget) return candidates;
+    const bank = bankAccounts.find((b) => b.id === matchTarget.bankAccountId);
+    return candidates.filter((j) =>
+      j.lines.some(
+        (l) =>
+          (!bank || l.accountId === bank.glAccountId) &&
+          (matchTarget.direction === 'deposit' ? l.debitMinor > 0 : l.creditMinor > 0),
+      ),
+    );
+  }, [matchTarget, candidates, bankAccounts]);
+
   const columns: TableColumn<BankStatementLine>[] = [
     { key: 'date', header: 'Stmt Date', cell: (l) => formatDate(l.statementDate) },
     {
@@ -198,17 +221,37 @@ export const ReconciliationPage: React.FC = () => {
       cell: (l) =>
         canReconcile ? (
           l.status === 'unmatched' ? (
-            <Button
-              size="xs"
-              variant="outline"
-              leftIcon={<Link2 className="h-3.5 w-3.5" />}
-              onClick={() => {
-                setMatchTarget(l);
-                setSelectedJournalId(candidates[0]?.id ?? '');
-              }}
-            >
-              Match GL
-            </Button>
+            <div className="inline-flex items-center gap-1">
+              <Button
+                size="xs"
+                variant="outline"
+                leftIcon={<Link2 className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  const bank = bankAccounts.find((b) => b.id === l.bankAccountId);
+                  const firstMatch = candidates.find((j) =>
+                    j.lines.some(
+                      (jl) =>
+                        (!bank || jl.accountId === bank.glAccountId) &&
+                        (l.direction === 'deposit'
+                          ? jl.debitMinor === l.amountMinor
+                          : jl.creditMinor === l.amountMinor),
+                    ),
+                  );
+                  setMatchTarget(l);
+                  setSelectedJournalId(firstMatch?.id ?? candidates[0]?.id ?? '');
+                }}
+              >
+                Match GL
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                leftIcon={<Slash className="h-3.5 w-3.5" />}
+                onClick={() => void handleExclude(l)}
+              >
+                Exclude
+              </Button>
+            </div>
           ) : l.status === 'matched' ? (
             <Button
               size="xs"
@@ -343,22 +386,34 @@ export const ReconciliationPage: React.FC = () => {
             <Button variant="outline" onClick={() => setMatchTarget(null)}>
               Cancel
             </Button>
-            <Button loading={acting} onClick={() => void handleMatch()}>
+            <Button
+              loading={acting}
+              disabled={!selectedJournalId || eligibleCandidates.length === 0}
+              onClick={() => void handleMatch()}
+            >
               Confirm Match
             </Button>
           </>
         }
       >
-        <FormField label="Select Posted Cash/Bank Journal Entry" required>
-          <Select
-            value={selectedJournalId}
-            onChange={(e) => setSelectedJournalId(e.target.value)}
-            options={candidates.map((j) => ({
-              value: j.id,
-              label: `${j.journalNumber} (${formatDate(j.entryDate)}) — ${j.memo} — ${formatCurrency(Number(j.totalDebit), currency)}`,
-            }))}
+        {eligibleCandidates.length === 0 ? (
+          <AlertBanner
+            variant="warning"
+            title="No unmatched GL candidates"
+            message="All posted cash/bank journals matching this bank account and transaction direction are already reconciled."
           />
-        </FormField>
+        ) : (
+          <FormField label="Select Unmatched Posted Cash/Bank Journal Entry" required>
+            <Select
+              value={selectedJournalId}
+              onChange={(e) => setSelectedJournalId(e.target.value)}
+              options={eligibleCandidates.map((j) => ({
+                value: j.id,
+                label: `${j.journalNumber} (${formatDate(j.entryDate)}) — ${j.memo} — ${formatCurrency(Number(j.totalDebit), currency)}`,
+              }))}
+            />
+          </FormField>
+        )}
       </Modal>
     </div>
   );

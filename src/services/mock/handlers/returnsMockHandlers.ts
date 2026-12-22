@@ -227,9 +227,14 @@ export function handleReturnsMockRoute(
         throw makeError(config, 400, 'RETURN_NOT_APPROVED', 'Sales return must be approved before inspection.');
       }
 
-      // Pre-validate fiscal period and return lines BEFORE mutating inventory or GL
+      // Pre-validate fiscal period, return lines, and tax regime BEFORE mutating inventory or GL
+      const tenant = db.tenants.find((t) => t.id === tenantId);
+      const taxRegime = tenant?.registration.taxRegistrationType ?? 'Regular GST';
       try {
         assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, sr.returnDate || nowIso.slice(0, 10)));
+        if (body.createCreditNote) {
+          assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, nowIso.slice(0, 10)));
+        }
       } catch (err) {
         if (err instanceof AccountingDomainError) {
           throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
@@ -239,6 +244,19 @@ export function handleReturnsMockRoute(
       for (const reqItem of body.items) {
         const srItem = sr.items.find((i) => i.id === reqItem.itemId);
         if (!srItem) throw makeError(config, 404, 'RETURN_ITEM_NOT_FOUND', 'Return item line not found.');
+        if (
+          body.createCreditNote &&
+          !['reject_return', 'replacement'].includes(reqItem.disposition) &&
+          srItem.gstRate > 0 &&
+          taxRegime !== 'Regular GST'
+        ) {
+          throw makeError(
+            config,
+            400,
+            'TAX_REGIME_GST_DISALLOWED',
+            `Tenant registration "${taxRegime}" cannot reverse Indian output GST on credit notes.`,
+          );
+        }
       }
 
       for (const reqItem of body.items) {
@@ -345,11 +363,18 @@ export function handleReturnsMockRoute(
         }
       }
 
-      if (hasAnyAccepted) {
-        postSalesReturnInventoryJournal(db, tenantId!, sr, user.fullName);
-      }
-      if (creditNote) {
-        postCreditNoteJournal(db, tenantId!, creditNote, user.fullName);
+      try {
+        if (hasAnyAccepted) {
+          postSalesReturnInventoryJournal(db, tenantId!, sr, user.fullName);
+        }
+        if (creditNote) {
+          postCreditNoteJournal(db, tenantId!, creditNote, user.fullName);
+        }
+      } catch (err) {
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
       }
       syncPartySubledgerBalances(db, tenantId!);
 
@@ -612,11 +637,23 @@ export function handleReturnsMockRoute(
 
         try {
           assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, prn.returnDate || nowIso.slice(0, 10)));
+          assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, nowIso.slice(0, 10)));
         } catch (err) {
           if (err instanceof AccountingDomainError) {
             throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
           }
           throw err;
+        }
+
+        const prnTenant = db.tenants.find((t) => t.id === tenantId);
+        const prnTaxRegime = prnTenant?.registration.taxRegistrationType ?? 'Regular GST';
+        if (prnTaxRegime === 'VAT / International' && prn.items.some((i) => i.gstRate > 0)) {
+          throw makeError(
+            config,
+            400,
+            'UNSUPPORTED_TAX_REGIME',
+            'VAT / International tenants cannot post Indian CGST/SGST/IGST accounts on purchase return debit notes.',
+          );
         }
 
         // Pre-validate ALL line stock availability BEFORE mutating inventory
@@ -723,7 +760,14 @@ export function handleReturnsMockRoute(
           debitNote.appliedAmount = 0;
           debitNote.unappliedAmount = debitNote.grandTotal;
         }
-        postPurchaseReturnAccounting(db, tenantId!, prn, debitNote, user.fullName);
+        try {
+          postPurchaseReturnAccounting(db, tenantId!, prn, debitNote, user.fullName);
+        } catch (err) {
+          if (err instanceof AccountingDomainError) {
+            throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+          }
+          throw err;
+        }
         syncPartySubledgerBalances(db, tenantId!);
       }
 

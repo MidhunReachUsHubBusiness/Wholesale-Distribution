@@ -4,6 +4,7 @@ import type { AxiosHeaders, InternalAxiosRequestConfig } from 'axios';
 import { getMockDb, resetMockDb, setMockActiveUserId } from '../src/services/mock/mockDb.ts';
 import { mockApiAdapter } from '../src/services/mock/mockAdapter.ts';
 import {
+  buildCashFlowStatement,
   buildFinancialStatements,
   buildGstTaxReport,
   buildLedgerAccountsWithBalances,
@@ -513,5 +514,252 @@ test('multi-cost GRN recalculates WAC accurately, dispatch posts COGS once, and 
       ),
     (err: { response?: { data?: { code?: string } } }) =>
       err.response?.data?.code === 'INVALID_PAYMENT_ACCOUNT',
+  );
+});
+
+test('indirect cash flow statement ties to GL cash accounts across FY and current period', async () => {
+  resetMockDb();
+  const db = getMockDb();
+  setMockActiveUserId('user-owner-1');
+
+  const fyCashFlow = buildCashFlowStatement(db, 'tenant-1', '2026-04-01', '2026-12-31');
+  assert.equal(fyCashFlow.reconcilesToCashAccounts, true);
+  assert.equal(fyCashFlow.varianceMinor, 0);
+  assert.equal(fyCashFlow.openingCashMinor, 0);
+
+  const decCashFlowBefore = (await mockApiAdapter(
+    makeReqConfig(
+      'GET',
+      '/tenants/tenant-1/finance/reports/cash-flow/',
+      undefined,
+      'tenant-1',
+      { dateFrom: '2026-12-01', dateTo: '2026-12-31' },
+    ),
+  )) as typeof fyCashFlow;
+  assert.equal(decCashFlowBefore.reconcilesToCashAccounts, true);
+  assert.equal(decCashFlowBefore.varianceMinor, 0);
+  assert.ok(decCashFlowBefore.openingCashMinor > 0);
+
+  // Investing outflow (Fixed Asset purchase) & manual journal idempotency retry
+  const fixedAssetAcc = db.ledgerAccounts.find((a) => a.tenantId === 'tenant-1' && a.code === '1600')!;
+  const bankAcc = db.ledgerAccounts.find((a) => a.tenantId === 'tenant-1' && a.code === '1020')!;
+  const jPayload = {
+    entryDate: '2026-12-22',
+    memo: 'Purchase racking forklift',
+    postImmediately: true,
+    idempotencyKey: 'fixed-asset-idem-1',
+    lines: [
+      { accountId: fixedAssetAcc.id, debitAmount: '12500.00', creditAmount: '0.00' },
+      { accountId: bankAcc.id, debitAmount: '0.00', creditAmount: '12500.00' },
+    ],
+  };
+  const je1 = (await mockApiAdapter(
+    makeReqConfig('POST', '/tenants/tenant-1/finance/journals/', jPayload),
+  )) as { id: string };
+  const je2 = (await mockApiAdapter(
+    makeReqConfig('POST', '/tenants/tenant-1/finance/journals/', jPayload),
+  )) as { id: string };
+  assert.equal(je1.id, je2.id, 'Duplicate manual journal retry must return existing entry');
+
+  const decCashFlowAfter = buildCashFlowStatement(db, 'tenant-1', '2026-12-01', '2026-12-31');
+  assert.equal(decCashFlowAfter.reconcilesToCashAccounts, true);
+  assert.equal(decCashFlowAfter.varianceMinor, 0);
+  assert.equal(
+    decCashFlowAfter.netCashFromInvestingMinor,
+    decCashFlowBefore.netCashFromInvestingMinor - 1250000,
+  );
+  assert.equal(
+    decCashFlowAfter.glClosingCashMinor,
+    decCashFlowBefore.glClosingCashMinor - 1250000,
+  );
+});
+
+test('bank reconciliation enforces 1:1 line/journal matching, blocks double matching, and supports unmatch/exclude', async () => {
+  resetMockDb();
+  const db = getMockDb();
+  setMockActiveUserId('user-owner-1');
+
+  const bankAcc = db.ledgerAccounts.find((a) => a.tenantId === 'tenant-1' && a.code === '1020')!;
+  const prepaidAcc = db.ledgerAccounts.find((a) => a.tenantId === 'tenant-1' && a.code === '1500')!;
+  const bankPayJournal = (await mockApiAdapter(
+    makeReqConfig('POST', '/tenants/tenant-1/finance/journals/', {
+      entryDate: '2026-12-22',
+      memo: 'Security deposit refund into bank',
+      postImmediately: true,
+      idempotencyKey: 'recon-test-deposit-1',
+      lines: [
+        { accountId: bankAcc.id, debitAmount: '4500.00', creditAmount: '0.00' },
+        { accountId: prepaidAcc.id, debitAmount: '0.00', creditAmount: '4500.00' },
+      ],
+    }),
+  )) as { id: string; entryDate: string; lines: Array<{ accountCode: string; debitAmount: string; debitMinor: number }> };
+  const bankLine = bankPayJournal.lines.find((l) => l.accountCode === '1020')!;
+
+  const stmtA = (await mockApiAdapter(
+    makeReqConfig('POST', '/tenants/tenant-1/finance/reconciliation/lines/', {
+      bankAccountId: 'cb-tenant-1-bank',
+      statementDate: bankPayJournal.entryDate,
+      description: 'NEFT credit #1',
+      reference: 'UTR-MATCH-1',
+      direction: 'deposit',
+      amount: bankLine.debitAmount,
+    }),
+  )) as { id: string };
+
+  const stmtB = (await mockApiAdapter(
+    makeReqConfig('POST', '/tenants/tenant-1/finance/reconciliation/lines/', {
+      bankAccountId: 'cb-tenant-1-bank',
+      statementDate: bankPayJournal.entryDate,
+      description: 'NEFT credit #2',
+      reference: 'UTR-MATCH-2',
+      direction: 'deposit',
+      amount: bankLine.debitAmount,
+    }),
+  )) as { id: string };
+
+  const matchedA = (await mockApiAdapter(
+    makeReqConfig('POST', `/tenants/tenant-1/finance/reconciliation/lines/${stmtA.id}/match/`, {
+      journalId: bankPayJournal.id,
+    }),
+  )) as { status: string; matchedJournalId: string };
+  assert.equal(matchedA.status, 'matched');
+  assert.equal(matchedA.matchedJournalId, bankPayJournal.id);
+
+  // Re-matching stmtA must fail
+  await assert.rejects(
+    () =>
+      mockApiAdapter(
+        makeReqConfig('POST', `/tenants/tenant-1/finance/reconciliation/lines/${stmtA.id}/match/`, {
+          journalId: bankPayJournal.id,
+        }),
+      ),
+    (err: { response?: { data?: { code?: string } } }) =>
+      err.response?.data?.code === 'STATEMENT_LINE_ALREADY_RECONCILED',
+  );
+
+  // Matching stmtB to already-matched journal must fail
+  await assert.rejects(
+    () =>
+      mockApiAdapter(
+        makeReqConfig('POST', `/tenants/tenant-1/finance/reconciliation/lines/${stmtB.id}/match/`, {
+          journalId: bankPayJournal.id,
+        }),
+      ),
+    (err: { response?: { data?: { code?: string } } }) =>
+      err.response?.data?.code === 'JOURNAL_ALREADY_MATCHED',
+  );
+
+  // Matched journal must be omitted from candidateJournals
+  const reconView = (await mockApiAdapter(
+    makeReqConfig('GET', '/tenants/tenant-1/finance/reconciliation/lines/', undefined, 'tenant-1', {
+      bankAccountId: 'cb-tenant-1-bank',
+    }),
+  )) as { candidateJournals: Array<{ id: string }> };
+  assert.equal(
+    reconView.candidateJournals.some((j) => j.id === bankPayJournal.id),
+    false,
+  );
+
+  // Unmatch frees both line and journal; Exclude marks stmtB excluded
+  await mockApiAdapter(
+    makeReqConfig('POST', `/tenants/tenant-1/finance/reconciliation/lines/${stmtA.id}/unmatch/`, {}),
+  );
+  const excludedB = (await mockApiAdapter(
+    makeReqConfig('POST', `/tenants/tenant-1/finance/reconciliation/lines/${stmtB.id}/exclude/`, {}),
+  )) as { status: string };
+  assert.equal(excludedB.status, 'excluded');
+});
+
+test('expense idempotency, cross-tenant supplier block, VAT tax guard, and atomic return period failure', async () => {
+  resetMockDb();
+  const db = getMockDb();
+  setMockActiveUserId('user-owner-1');
+
+  const rentAcc = db.ledgerAccounts.find((a) => a.tenantId === 'tenant-1' && a.code === '5600')!;
+  const expPayload = {
+    expenseDate: '2026-12-22',
+    categoryAccountId: rentAcc.id,
+    vendorName: 'City Logistics Park',
+    description: 'December warehouse rent',
+    supplyType: 'intra_state',
+    taxableAmount: '10000.00',
+    gstRate: 18,
+    taxEligibleForItc: true,
+    settlementMode: 'paid_immediately',
+    paymentAccountId: 'cb-tenant-1-bank',
+    postImmediately: true,
+    idempotencyKey: 'exp-idem-1',
+  };
+
+  const exp1 = (await mockApiAdapter(
+    makeReqConfig('POST', '/tenants/tenant-1/finance/expenses/', expPayload),
+  )) as { id: string };
+  const exp2 = (await mockApiAdapter(
+    makeReqConfig('POST', '/tenants/tenant-1/finance/expenses/', expPayload),
+  )) as { id: string };
+  assert.equal(exp1.id, exp2.id, 'Duplicate expense submission must return original voucher');
+
+  // Cross-tenant supplier rejected
+  await assert.rejects(
+    () =>
+      mockApiAdapter(
+        makeReqConfig('POST', '/tenants/tenant-1/finance/expenses/', {
+          ...expPayload,
+          supplierId: 'sup-t2-1',
+          idempotencyKey: 'exp-cross-sup',
+        }),
+      ),
+    (err: { response?: { data?: { code?: string } } }) =>
+      err.response?.data?.code === 'SUPPLIER_NOT_FOUND',
+  );
+
+  // Sales return inspect-process in closed period fails atomically without setting stockPosted
+  const sr = db.salesReturns.find((r) => r.id === 'sr-1')!;
+  sr.returnDate = '2026-10-15';
+  const prevCnCount = db.creditNotes.length;
+  await assert.rejects(
+    () =>
+      mockApiAdapter(
+        makeReqConfig('POST', '/tenants/tenant-1/returns/sales/sr-1/inspect-process/', {
+          createCreditNote: true,
+          items: [
+            { itemId: 'sri-1', inspectionCondition: 'good_condition', disposition: 'restock' },
+          ],
+        }),
+      ),
+    (err: { response?: { data?: { code?: string } } }) =>
+      err.response?.data?.code === 'FISCAL_PERIOD_CLOSED',
+  );
+  assert.equal(sr.stockPosted, false, 'Failed closed-period return must not mutate stockPosted');
+  assert.equal(db.creditNotes.length, prevCnCount, 'Failed return must not create orphan credit note');
+
+  // VAT / International tenant rejects GST on draft expense
+  const t2 = db.tenants.find((t) => t.id === 'tenant-2')!;
+  t2.registration.taxRegistrationType = 'VAT / International';
+  const t2Rent = db.ledgerAccounts.find((a) => a.tenantId === 'tenant-2' && a.code === '5600')!;
+  setMockActiveUserId(t2.ownerId);
+  await assert.rejects(
+    () =>
+      mockApiAdapter(
+        makeReqConfig(
+          'POST',
+          '/tenants/tenant-2/finance/expenses/',
+          {
+            expenseDate: '2026-12-22',
+            categoryAccountId: t2Rent.id,
+            vendorName: 'Overseas Vendor',
+            description: 'Storage fee',
+            supplyType: 'intra_state',
+            taxableAmount: '1000.00',
+            gstRate: 18,
+            taxEligibleForItc: false,
+            settlementMode: 'paid_immediately',
+            postImmediately: false,
+          },
+          'tenant-2',
+        ),
+      ),
+    (err: { response?: { data?: { code?: string } } }) =>
+      err.response?.data?.code === 'UNSUPPORTED_TAX_REGIME',
   );
 });

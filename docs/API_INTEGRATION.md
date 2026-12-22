@@ -361,9 +361,9 @@ All procurement transactions are scoped by `tenant_id` and preserve strict separ
 | `POST` | `/tenants/{tenant_id}/purchasing/bills/` | `purchases.manage_bills` | `CreatePurchaseBillPayload` (never modifies inventory; supports `idempotencyKey`) | `PurchaseBill` |
 | `POST` | `/tenants/{tenant_id}/purchasing/bills/{bill_id}/cancel/` | `purchases.manage_bills` | Reverses posted GL entry (blocked if paid or debited) & frees linked GRNs | `PurchaseBill` |
 | `POST` | `/tenants/{tenant_id}/purchasing/bills/{bill_id}/payments/` | `purchases.record_payments` | `RecordPaymentPayload` (includes `paymentAccountId` & `idempotencyKey`) | `{ bill, payment }` |
-| `GET` | `/tenants/{tenant_id}/billing/payments/` | `sales.view \| purchases.view \| finance.view` | Query: `direction`, `documentId` | `PaymentRecord[]` |
-| `GET` | `/tenants/{tenant_id}/billing/credit-notes/` | `returns.view` | `—` | `CreditNote[]` |
-| `GET` | `/tenants/{tenant_id}/billing/debit-notes/` | `returns.view` | `—` | `DebitNote[]` |
+| `GET` | `/tenants/{tenant_id}/billing/payments/` | `sales.view \| purchases.view \| finance.view \| finance.view_subledgers` | Query: `direction`, `documentId` | `PaymentRecord[]` |
+| `GET` | `/tenants/{tenant_id}/billing/credit-notes/` | `returns.view \| finance.view_subledgers \| sales.view` | `—` | `CreditNote[]` |
+| `GET` | `/tenants/{tenant_id}/billing/debit-notes/` | `returns.view \| finance.view_subledgers \| purchases.view` | `—` | `DebitNote[]` |
 
 ---
 
@@ -383,7 +383,7 @@ All procurement transactions are scoped by `tenant_id` and preserve strict separ
 
 ## 19. Finance & Accounting Endpoints (`financeService`)
 
-All Phase 4 monetary boundaries serialize exact 2-decimal strings (`"1250.50"`) alongside integer minor units (`MoneyMinor`), and derive all account balances, Trial Balance, General Ledger, P&L, Balance Sheet, and AR/AP control totals strictly from posted journal entries (`status: 'posted' | 'reversed'`).
+All Phase 4 monetary boundaries serialize exact 2-decimal strings (`"1250.50"`) alongside integer minor units (`MoneyMinor`), and derive all account balances, Trial Balance, General Ledger, P&L, Balance Sheet, Indirect Cash Flow Statement, and AR/AP control totals strictly from posted journal entries (`status: 'posted' | 'reversed'`).
 
 | Method | Endpoint | Permission | Query Params / Request Body | Response |
 | :--- | :--- | :--- | :--- | :--- |
@@ -394,34 +394,36 @@ All Phase 4 monetary boundaries serialize exact 2-decimal strings (`"1250.50"`) 
 | `GET` | `/tenants/{tenant_id}/finance/periods/` | `finance.view_periods \| finance.view` | `—` | `FiscalPeriod[]` |
 | `POST` | `/tenants/{tenant_id}/finance/periods/{period_id}/{action}/` | `finance.manage_periods` | `action` in `soft-close \| close \| reopen`, `{ notes? }` | `FiscalPeriod` |
 | `GET` | `/tenants/{tenant_id}/finance/journals/` | `finance.view_journals \| finance.view` | Query: `search`, `status`, `sourceEventType`, `periodId`, `dateFrom`, `dateTo`, `page`, `pageSize` | `PaginatedResponse<JournalEntry>` |
-| `POST` | `/tenants/{tenant_id}/finance/journals/` | `finance.create_journal` (+ `post_journal` / `manage_periods` if posting/override) | `CreateManualJournalPayload` | `JournalEntry` |
+| `POST` | `/tenants/{tenant_id}/finance/journals/` | `finance.create_journal` (+ `post_journal` / `manage_periods` if posting/override) | `CreateManualJournalPayload` (supports optional `idempotencyKey`) | `JournalEntry` |
 | `GET` | `/tenants/{tenant_id}/finance/journals/{journal_id}/` | `finance.view_journals \| finance.view` | `—` | `JournalEntry` |
 | `POST` | `/tenants/{tenant_id}/finance/journals/{journal_id}/{action}/` | `post_journal \| reverse_journal \| create_journal` | `action` in `post \| reverse \| discard` | `JournalEntry` / `{ original, reversal }` |
 | `GET` | `/tenants/{tenant_id}/finance/reports/general-ledger/` | `finance.view_journals \| finance.view_reports` | Query: `accountId`, `dateFrom`, `dateTo`, `search` | `GeneralLedgerResponse` |
 | `GET` | `/tenants/{tenant_id}/finance/reports/trial-balance/` | `finance.view_reports` | Query: `asOfDate`, `periodId` | `TrialBalanceReport` |
-| `GET` | `/tenants/{tenant_id}/finance/reports/statements/` | `finance.view_reports` | Query: `dateFrom`, `dateTo` | `FinancialStatementsReport` |
+| `GET` | `/tenants/{tenant_id}/finance/reports/statements/` | `finance.view_reports` | Query: `dateFrom`, `dateTo` | `FinancialStatementsReport` (P&amp;L, Balance Sheet &amp; Cash Flow) |
+| `GET` | `/tenants/{tenant_id}/finance/reports/cash-flow/` | `finance.view_reports` | Query: `dateFrom`, `dateTo` | `CashFlowStatementReport` |
 | `GET` | `/tenants/{tenant_id}/finance/subledgers/` | `finance.view_subledgers` | Query: `type` (`receivable \| payable`), `asOfDate` | `SubledgerSummaryReport` |
 | `GET` | `/tenants/{tenant_id}/finance/bank-accounts/` | `finance.manage_bank_accounts \| finance.view \| record_payments` | `—` | `CashBankAccount[]` |
 | `POST` | `/tenants/{tenant_id}/finance/bank-accounts/` | `finance.manage_bank_accounts` | `CreateCashBankAccountPayload` | `CashBankAccount` |
 | `PATCH` | `/tenants/{tenant_id}/finance/bank-accounts/{account_id}/` | `finance.manage_bank_accounts` | `Partial<CashBankAccount>` | `CashBankAccount` |
-| `GET` | `/tenants/{tenant_id}/finance/reconciliation/lines/` | `finance.reconcile \| finance.view` | Query: `bankAccountId` | `{ lines: BankStatementLine[], candidateJournals: JournalEntry[] }` |
+| `GET` | `/tenants/{tenant_id}/finance/reconciliation/lines/` | `finance.reconcile \| finance.view` | Query: `bankAccountId` | `{ lines: BankStatementLine[], candidateJournals: JournalEntry[] }` (excludes already-matched journals) |
 | `POST` | `/tenants/{tenant_id}/finance/reconciliation/lines/` | `finance.reconcile` | `CreateStatementLinePayload` | `BankStatementLine` |
-| `POST` | `/tenants/{tenant_id}/finance/reconciliation/lines/{line_id}/{action}/` | `finance.reconcile` | `action` in `match \| unmatch \| exclude` | `BankStatementLine` |
+| `POST` | `/tenants/{tenant_id}/finance/reconciliation/lines/{line_id}/{action}/` | `finance.reconcile` | `action` in `match \| unmatch \| exclude` (rejects already-reconciled lines `409 STATEMENT_LINE_ALREADY_RECONCILED` &amp; duplicate journal matches `409 JOURNAL_ALREADY_MATCHED`) | `BankStatementLine` |
 | `GET` | `/tenants/{tenant_id}/finance/expenses/` | `finance.view_expenses \| finance.view` | Query: `status`, `search` | `ExpenseVoucher[]` |
-| `POST` | `/tenants/{tenant_id}/finance/expenses/` | `finance.manage_expenses` (+ `approve_expenses` if `postImmediately`) | `CreateExpenseVoucherPayload` | `ExpenseVoucher` |
+| `POST` | `/tenants/{tenant_id}/finance/expenses/` | `finance.manage_expenses` (+ `approve_expenses` if `postImmediately`) | `CreateExpenseVoucherPayload` (supports optional `idempotencyKey`, validates `supplierId` &amp; tax regime) | `ExpenseVoucher` |
 | `POST` | `/tenants/{tenant_id}/finance/expenses/{expense_id}/{action}/` | `approve_expenses \| manage_expenses` | `action` in `approve \| post \| cancel` | `ExpenseVoucher` |
 | `GET` | `/tenants/{tenant_id}/finance/tax/gst-summary/` | `finance.view_tax_reports` | Query: `dateFrom`, `dateTo` | `GstTaxReport` |
 
 ### Server-Side Accounting Invariants Required in Django
 1. **Double-Entry & Decimal Precision**: Persist ledger amounts in PostgreSQL `NUMERIC(18, 2)` or integer minor units (`bigint`). Reject any posted journal where `SUM(debit) != SUM(credit)` or `SUM(debit) <= 0`.
 2. **Immutability & Reversals**: Posted journals cannot be edited or deleted (`409 JOURNAL_IMMUTABLE`). Corrections must emit a linked reversal journal (`reversed_by_journal_id`) inside an open fiscal period.
-3. **Idempotent Subledger Posting**: Enforce a database unique constraint on `(tenant_id, idempotency_key)` (e.g. `sales_invoice:{id}`, `grn:{id}`, `purchase_bill:{id}`, `payment:{id}`, `dispatch_cogs:{id}`, `credit_note:{id}`, `debit_note:{id}`, `expense:{id}`, `reversal:{id}`).
+3. **Idempotent Subledger & Voucher Posting**: Enforce a database unique constraint on `(tenant_id, idempotency_key)` across all event sources (`sales_invoice:{id}`, `grn:{id}`, `purchase_bill:{id}`, `payment:{id}`, `dispatch_cogs:{id}`, `credit_note:{id}`, `debit_note:{id}`, `expense:{id}` / client-supplied expense or manual journal keys, `reversal:{id}`).
 4. **Fiscal Period Locking**: Enforce `status` (`open`, `soft_closed`, `closed`) inside the atomic transaction boundary for both manual journals and automated operational postings (invoices, GRNs, bills, payments, dispatches, returns, stock adjustments).
 5. **Control Account Protection**: Reject manual journal lines targeting system control accounts (`allowDirectPosting: false`, such as AR 1200, AP 2100, Inventory 1300, GRNI 2110, Output/Input GST) so subledgers and GL control accounts never diverge.
-6. **Perpetual WAC Valuation & Subledger Consistency**:
+6. **Bank Reconciliation Integrity**: Enforce unique 1:1 matching per bank statement line and per posted cash/bank journal (`STATEMENT_LINE_ALREADY_RECONCILED` / `JOURNAL_ALREADY_MATCHED`) with exact minor-unit deposit (`Dr`) and withdrawal (`Cr`) validation.
+7. **Perpetual WAC Valuation & Subledger Consistency**:
    - Accepted GRN receipts update Weighted Average Cost (`WAC`) before incrementing physical quantities; dispatches (`COGS`) and stock adjustments post at applicable WAC; inventory valuation covers **physical sellable units (`available + reserved`)** to match `Inventory Asset 1300`. Seeded opening balances reflect initial catalog purchase cost baseline because pre-go-live historical PO layers are not present.
    - Credit/Debit Notes cap invoice/bill allocation at `outstandingAmount` (`appliedAmount`) and retain excess as `unappliedAmount` so `AR Control (1200)` / `AP Control (2100)` always tie exactly to Customer/Supplier subledgers.
-7. **Tax Registration Regime Rules**:
+8. **Tax Registration Regime Rules**:
    - `Regular GST`: Claims recoverable Input CGST/SGST/IGST ITC (`1410`/`1420`/`1430`) and posts Output CGST/SGST/IGST (`2210`/`2220`/`2230`).
    - `Composition Scheme`: Non-ITC vendor purchase tax is absorbed into cost/expense (`5400`/expense); zero ITC claimed.
    - `Unregistered`: No Output GST liability or Input ITC claimed.

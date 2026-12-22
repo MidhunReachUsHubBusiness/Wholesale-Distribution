@@ -75,6 +75,7 @@ export const JournalEntriesPage: React.FC = () => {
   const [memo, setMemo] = React.useState('');
   const [postImmediately, setPostImmediately] = React.useState(true);
   const [allowOverride, setAllowOverride] = React.useState(false);
+  const [composeIdempKey, setComposeIdempKey] = React.useState('');
   const [saving, setSaving] = React.useState(false);
   const [lines, setLines] = React.useState<ComposerLine[]>([
     { key: '1', accountId: '', debitAmount: '0.00', creditAmount: '0.00', description: '' },
@@ -124,6 +125,7 @@ export const JournalEntriesPage: React.FC = () => {
     setMemo('');
     setPostImmediately(can('finance.post_journal'));
     setAllowOverride(false);
+    setComposeIdempKey(`je-ui-${Date.now()}-${Math.floor(Math.random() * 10000)}`);
     setLines([
       {
         key: '1',
@@ -183,6 +185,7 @@ export const JournalEntriesPage: React.FC = () => {
         memo: memo.trim(),
         postImmediately: postImmediately && can('finance.post_journal'),
         allowSoftClosedOverride: allowOverride && can('finance.manage_periods'),
+        idempotencyKey: composeIdempKey || undefined,
         lines: lines.map((l) => ({
           accountId: l.accountId,
           debitAmount: minorToDecimalString(toMinorUnits(l.debitAmount)),

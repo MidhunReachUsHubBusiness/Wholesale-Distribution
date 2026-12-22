@@ -10,6 +10,8 @@ import type { Customer } from '@/features/customers/types/customer';
 import type {
   AccountingSourceEventType,
   CashBankAccount,
+  CashFlowLineItem,
+  CashFlowStatementReport,
   CreateManualJournalPayload,
   ExpenseVoucher,
   FinancialStatementsReport,
@@ -534,11 +536,15 @@ export function createManualJournal(
   actorName: string,
   payload: CreateManualJournalPayload,
 ): JournalEntry {
+  const idempotencyKey = payload.idempotencyKey?.trim()
+    ? `manual:${tenantId}:${payload.idempotencyKey.trim()}`
+    : `manual:${Date.now()}:${Math.floor(Math.random() * 10000)}`;
+
   return createJournalEntryRecord(db, tenantId, {
     entryDate: payload.entryDate,
     entryKind: 'standard',
     sourceEventType: 'manual',
-    idempotencyKey: `manual:${Date.now()}:${Math.floor(Math.random() * 10000)}`,
+    idempotencyKey,
     reference: payload.reference,
     memo: payload.memo,
     actorName,
@@ -548,9 +554,25 @@ export function createManualJournal(
     lines: payload.lines.map((l) => {
       let partyName: string | undefined;
       if (l.partyType === 'customer' && l.partyId) {
-        partyName = db.customers.find((c) => c.id === l.partyId && c.tenantId === tenantId)?.name;
+        const cust = db.customers.find((c) => c.id === l.partyId && c.tenantId === tenantId);
+        if (!cust) {
+          throw new AccountingDomainError(
+            404,
+            'CUSTOMER_NOT_FOUND',
+            'Linked customer does not belong to the active business.',
+          );
+        }
+        partyName = cust.name;
       } else if (l.partyType === 'supplier' && l.partyId) {
-        partyName = db.suppliers.find((s) => s.id === l.partyId && s.tenantId === tenantId)?.name;
+        const sup = db.suppliers.find((s) => s.id === l.partyId && s.tenantId === tenantId);
+        if (!sup) {
+          throw new AccountingDomainError(
+            404,
+            'SUPPLIER_NOT_FOUND',
+            'Linked supplier does not belong to the active business.',
+          );
+        }
+        partyName = sup.name;
       }
       return {
         accountId: l.accountId,
@@ -570,10 +592,6 @@ export function createManualJournal(
 function getTenantTaxRegime(db: AccountingDbView, tenantId: string) {
   const tenant = db.tenants.find((t) => t.id === tenantId);
   return tenant?.registration.taxRegistrationType ?? 'Regular GST';
-}
-
-function isRegularGstTenant(db: AccountingDbView, tenantId: string): boolean {
-  return getTenantTaxRegime(db, tenantId) === 'Regular GST';
 }
 
 export function postPartyOpeningBalanceJournal(
@@ -1336,7 +1354,16 @@ export function postPurchaseReturnAccounting(
   const cgstMinor = toMinorUnits(debitNote.cgstTotal);
   const sgstMinor = toMinorUnits(debitNote.sgstTotal);
   const igstMinor = toMinorUnits(debitNote.igstTotal);
-  const claimItc = isRegularGstTenant(db, tenantId);
+  const regime = getTenantTaxRegime(db, tenantId);
+  const totalTaxMinor = addMinor(cgstMinor, sgstMinor, igstMinor);
+  if (regime === 'VAT / International' && totalTaxMinor > 0) {
+    throw new AccountingDomainError(
+      400,
+      'UNSUPPORTED_TAX_REGIME',
+      'VAT / International tenants cannot post Indian CGST/SGST/IGST accounts on purchase return debit notes.',
+    );
+  }
+  const claimItc = regime === 'Regular GST';
 
   let dnJournal: JournalEntry | null = null;
   if (totalMinor > 0) {
@@ -2005,6 +2032,146 @@ export function buildFinancialStatements(
       varianceMinor,
       isBalanced: varianceMinor === 0,
     },
+    cashFlowStatement: buildCashFlowStatement(db, tenantId, dateFrom, dateTo),
+  };
+}
+
+/**
+ * Indirect Method Statement of Cash Flows derived strictly from posted GL journal lines.
+ * Because every posted journal balances (Dr == Cr), partitioning non-cash accounts into
+ * Operating Income (Net Profit), Working Capital Changes, Investing, and Financing guarantees
+ * Opening Cash + Net Cash Change reconciles to Closing Cash & Bank GL balances cleanly.
+ */
+export function buildCashFlowStatement(
+  db: AccountingDbView,
+  tenantId: string,
+  dateFrom = '2026-04-01',
+  dateTo = '2026-12-31',
+): CashFlowStatementReport {
+  const tenant = db.tenants.find((t) => t.id === tenantId);
+  const currency = tenant?.preferences.currency ?? 'INR';
+  const accounts = db.ledgerAccounts
+    .filter((a) => a.tenantId === tenantId)
+    .sort((a, b) => a.code.localeCompare(b.code));
+  const accMap = new Map(accounts.map((a) => [a.id, a]));
+
+  const journals = db.journalEntries.filter(
+    (j) => j.tenantId === tenantId && (j.status === 'posted' || j.status === 'reversed'),
+  );
+
+  let openingCashMinor = 0;
+  let glClosingCashMinor = 0;
+  let netProfitMinor = 0;
+  const periodCashEffectByAccount = new Map<string, MoneyMinor>();
+
+  for (const j of journals) {
+    for (const line of j.lines) {
+      const acc = accMap.get(line.accountId);
+      if (!acc) continue;
+
+      if (acc.subType === 'cash_and_bank') {
+        const cashDelta = subMinor(line.debitMinor, line.creditMinor);
+        if (j.entryDate < dateFrom) {
+          openingCashMinor = addMinor(openingCashMinor, cashDelta);
+        }
+        if (j.entryDate <= dateTo) {
+          glClosingCashMinor = addMinor(glClosingCashMinor, cashDelta);
+        }
+        continue;
+      }
+
+      if (j.entryDate < dateFrom || j.entryDate > dateTo) continue;
+
+      // For any non-cash account, Credit > Debit represents a source of funds (+),
+      // while Debit > Credit represents a use of funds (-).
+      const cashSourceMinor = subMinor(line.creditMinor, line.debitMinor);
+      if (acc.accountType === 'revenue' || acc.accountType === 'expense') {
+        netProfitMinor = addMinor(netProfitMinor, cashSourceMinor);
+      } else {
+        periodCashEffectByAccount.set(
+          acc.id,
+          addMinor(periodCashEffectByAccount.get(acc.id) ?? 0, cashSourceMinor),
+        );
+      }
+    }
+  }
+
+  const workingCapitalAdjustments: CashFlowLineItem[] = [];
+  const investingActivities: CashFlowLineItem[] = [];
+  const financingActivities: CashFlowLineItem[] = [];
+
+  for (const acc of accounts) {
+    const effectMinor = periodCashEffectByAccount.get(acc.id) ?? 0;
+    if (effectMinor === 0) continue;
+
+    const item: CashFlowLineItem = {
+      accountId: acc.id,
+      accountCode: acc.code,
+      accountName: acc.name,
+      subType: acc.subType,
+      cashEffectMinor: effectMinor,
+      cashEffect: minorToDecimalString(effectMinor),
+    };
+
+    if (acc.subType === 'fixed_asset') {
+      investingActivities.push(item);
+    } else if (acc.accountType === 'equity') {
+      financingActivities.push(item);
+    } else {
+      // Operational current assets (AR, Inventory, Input Tax, Prepaid) and current liabilities (AP, GRN Clearing, Output GST)
+      workingCapitalAdjustments.push(item);
+    }
+  }
+
+  const operatingWorkingCapitalTotalMinor = workingCapitalAdjustments.reduce(
+    (acc, item) => addMinor(acc, item.cashEffectMinor),
+    0,
+  );
+  const netCashFromOperatingMinor = addMinor(netProfitMinor, operatingWorkingCapitalTotalMinor);
+  const netCashFromInvestingMinor = investingActivities.reduce(
+    (acc, item) => addMinor(acc, item.cashEffectMinor),
+    0,
+  );
+  const netCashFromFinancingMinor = financingActivities.reduce(
+    (acc, item) => addMinor(acc, item.cashEffectMinor),
+    0,
+  );
+
+  const netCashChangeMinor = addMinor(
+    netCashFromOperatingMinor,
+    netCashFromInvestingMinor,
+    netCashFromFinancingMinor,
+  );
+  const closingCashMinor = addMinor(openingCashMinor, netCashChangeMinor);
+  const varianceMinor = subMinor(glClosingCashMinor, closingCashMinor);
+
+  return {
+    dateFrom,
+    dateTo,
+    currency,
+    netProfitMinor,
+    netProfit: minorToDecimalString(netProfitMinor),
+    workingCapitalAdjustments,
+    operatingWorkingCapitalTotalMinor,
+    operatingWorkingCapitalTotal: minorToDecimalString(operatingWorkingCapitalTotalMinor),
+    netCashFromOperatingMinor,
+    netCashFromOperating: minorToDecimalString(netCashFromOperatingMinor),
+    investingActivities,
+    netCashFromInvestingMinor,
+    netCashFromInvesting: minorToDecimalString(netCashFromInvestingMinor),
+    financingActivities,
+    netCashFromFinancingMinor,
+    netCashFromFinancing: minorToDecimalString(netCashFromFinancingMinor),
+    openingCashMinor,
+    openingCash: minorToDecimalString(openingCashMinor),
+    netCashChangeMinor,
+    netCashChange: minorToDecimalString(netCashChangeMinor),
+    closingCashMinor,
+    closingCash: minorToDecimalString(closingCashMinor),
+    glClosingCashMinor,
+    glClosingCash: minorToDecimalString(glClosingCashMinor),
+    varianceMinor,
+    reconcilesToCashAccounts: varianceMinor === 0,
   };
 }
 

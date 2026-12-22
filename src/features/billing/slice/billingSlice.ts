@@ -77,6 +77,18 @@ export const fetchBillingNotes = createAsyncThunk<
   }
 });
 
+export const fetchBillingPayments = createAsyncThunk<
+  PaymentRecord[],
+  { tenantId: string; params?: { direction?: string; documentId?: string } },
+  { rejectValue: ApiError }
+>('billing/fetchPayments', async ({ tenantId, params }, { rejectWithValue }) => {
+  try {
+    return await billingService.getPayments(tenantId, params);
+  } catch (err) {
+    return rejectWithValue(err as ApiError);
+  }
+});
+
 const billingSlice = createSlice({
   name: 'billing',
   initialState,
@@ -116,6 +128,18 @@ const billingSlice = createSlice({
         s.loading = false;
         s.creditNotes = a.payload.creditNotes;
         s.debitNotes = a.payload.debitNotes;
+      })
+      .addCase(fetchBillingPayments.pending, (s) => {
+        s.loading = true;
+        s.error = null;
+      })
+      .addCase(fetchBillingPayments.fulfilled, (s, a) => {
+        s.loading = false;
+        s.payments = a.payload;
+      })
+      .addCase(fetchBillingPayments.rejected, (s, a) => {
+        s.loading = false;
+        s.error = a.payload?.message ?? 'Failed to load payment transactions';
       })
       .addCase(switchTenantContext, () => initialState)
       .addCase(clearTenantContext, () => initialState)
