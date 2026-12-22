@@ -39,11 +39,13 @@ THIRD_PARTY_APPS = [
     'drf_spectacular',
 ]
 
-# IMPORTANT (Step 8 Guard): Only model-free `apps.core` is registered now.
-# Custom user (`accounts.User`), `tenancy`, and concrete DB models will be
-# registered and migrated only after user/tenancy review.
+# Register core, custom user (`accounts`), multi-tenancy (`tenancy`), and RBAC apps
+# BEFORE creating/applying initial migrations.
 LOCAL_APPS = [
     'apps.core',
+    'apps.accounts',
+    'apps.tenancy',
+    'apps.rbac',
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -86,7 +88,8 @@ DATABASES = {
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# AUTH_USER_MODEL = 'accounts.User' will be configured prior to initial migrations.
+# Custom email-first user model established before first migration
+AUTH_USER_MODEL = 'accounts.User'
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
@@ -143,8 +146,20 @@ SUPABASE_SIGNED_URL_EXPIRES_SECONDS = config(
 # Django REST Framework
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'apps.accounts.authentication.CookieOrHeaderJWTAuthentication',
     ),
+    'DEFAULT_RENDERER_CLASSES': (
+        'djangorestframework_camel_case.render.CamelCaseJSONRenderer',
+        'djangorestframework_camel_case.render.CamelCaseBrowsableAPIRenderer',
+    ),
+    'DEFAULT_PARSER_CLASSES': (
+        'djangorestframework_camel_case.parser.CamelCaseJSONParser',
+        'djangorestframework_camel_case.parser.CamelCaseMultiPartParser',
+        'djangorestframework_camel_case.parser.CamelCaseFormParser',
+    ),
+    'JSON_UNDERSCOREIZE': {
+        'no_underscore_before_number': True,
+    },
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
     ),
@@ -160,6 +175,10 @@ REST_FRAMEWORK = {
     'COERCE_DECIMAL_TO_STRING': True,
     'DATETIME_FORMAT': 'iso-8601',
 }
+
+JWT_AUTH_ACCESS_COOKIE = 'vantix_access'
+JWT_AUTH_REFRESH_COOKIE = 'vantix_refresh'
+JWT_AUTH_COOKIE_SAMESITE = 'Lax'
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(
