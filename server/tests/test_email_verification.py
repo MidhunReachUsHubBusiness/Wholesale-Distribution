@@ -24,6 +24,8 @@ def _memory_env(values: dict[str, object]):
     def _cfg(key: str, default=None, cast=None):
         val = values.get(key, default)
         if cast is not None and val is not None:
+            if cast is bool and isinstance(val, str):
+                return val.strip().lower() in ('1', 'true', 'yes', 'on')
             return cast(val)
         return val
 
