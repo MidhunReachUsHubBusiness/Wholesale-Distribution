@@ -15,7 +15,10 @@ import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import { useAuth } from '@/features/auth/hooks/useAuth';
-import { createBusinessThunk } from '@/features/tenants/slice/tenantSlice';
+import { tenantService } from '@/features/tenants/services/tenantService';
+import { createBusinessThunk, fetchTenantContext } from '@/features/tenants/slice/tenantSlice';
+import { env } from '@/config/env';
+import { fileService } from '@/services/api/fileService';
 import type { BusinessType } from '@/types/tenant';
 import { cn } from '@/utils/cn';
 import { gstinRegex, panRegex, phoneSchema } from '@/utils/validators';
@@ -144,6 +147,7 @@ export const CreateBusinessPage: React.FC = () => {
   const { user } = useAuth();
   const [step, setStep] = React.useState(1);
   const [submitting, setSubmitting] = React.useState(false);
+  const [selectedLogoFile, setSelectedLogoFile] = React.useState<File | null>(null);
 
   const {
     register,
@@ -197,6 +201,12 @@ export const CreateBusinessPage: React.FC = () => {
       toast.error('Please upload an image under 1 MB');
       return;
     }
+    if (env.apiMode === 'api') {
+      setSelectedLogoFile(file);
+      const previewUrl = URL.createObjectURL(file);
+      setValue('logoUrl', previewUrl);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -208,22 +218,45 @@ export const CreateBusinessPage: React.FC = () => {
 
   const onSubmit = async (formValues: WizardFormValues) => {
     setSubmitting(true);
+    const sanitizedLogo =
+      env.apiMode === 'api' && formValues.logoUrl?.startsWith('blob:')
+        ? undefined
+        : formValues.logoUrl;
     const result = await dispatch(
       createBusinessThunk({
         ...formValues,
+        logoUrl: sanitizedLogo,
         gstin: formValues.gstin?.toUpperCase(),
         pan: formValues.pan?.toUpperCase(),
       }),
     );
-    setSubmitting(false);
 
     if (createBusinessThunk.fulfilled.match(result)) {
+      const createdTenantId = result.payload.tenant.id;
+      if (env.apiMode === 'api' && selectedLogoFile) {
+        try {
+          const uploaded = await fileService.uploadTenantFile(createdTenantId, selectedLogoFile, {
+            category: 'business_docs',
+            visibility: 'public',
+            associatedModel: 'tenancy.Tenant',
+            associatedObjectId: createdTenantId,
+          });
+          if (uploaded.url) {
+            await tenantService.updateBusiness(createdTenantId, { logoUrl: uploaded.url });
+            await dispatch(fetchTenantContext(createdTenantId));
+          }
+        } catch {
+          toast.warning('Workspace created, but logo upload failed. You can retry in Business Settings.');
+        }
+      }
+      setSubmitting(false);
       toast.success(`Business "${result.payload.tenant.name}" created! You are the Business Owner.`);
       navigate('/app/dashboard', {
         replace: true,
         state: { justOnboarded: true, businessName: result.payload.tenant.name },
       });
     } else {
+      setSubmitting(false);
       toast.error(result.payload?.message ?? 'Failed to create business workspace.');
     }
   };

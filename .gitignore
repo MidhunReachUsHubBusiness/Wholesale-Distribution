@@ -1,0 +1,40 @@
+# Python & Django
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+*.egg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Virtual environments
+venv/
+.venv/
+env/
+server/venv/
+server/.venv/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+**/.env
+!**/.env.example
+
+# Media, static & local artifacts
+server/media/
+server/staticfiles/
+*.sqlite3
+*.db
+*.log
+celerybeat-schedule*
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

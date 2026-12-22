@@ -1,13 +1,16 @@
 import { env } from '@/config/env';
-import { mockApiAdapter } from '@/services/mock/mockAdapter';
 import { registerMockAdapter } from './httpClient';
 
-let initialized = false;
+let initialized: Promise<void> | null = null;
 
-export function bootstrapApiClient(): void {
-  if (initialized) return;
+export function bootstrapApiClient(): Promise<void> {
+  if (initialized) return initialized;
   if (env.apiMode === 'mock') {
-    registerMockAdapter(mockApiAdapter);
+    initialized = import('@/services/mock/mockAdapter').then(({ mockApiAdapter }) => {
+      registerMockAdapter(mockApiAdapter);
+    });
+  } else {
+    initialized = Promise.resolve();
   }
-  initialized = true;
+  return initialized;
 }

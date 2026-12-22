@@ -1,0 +1,69 @@
+from django.urls import path
+
+from .views import (
+    GoodsReceiptListCreateView,
+    PurchaseBillCancelView,
+    PurchaseBillListCreateView,
+    PurchaseDashboardView,
+    PurchaseOrderActionView,
+    PurchaseOrderDetailView,
+    PurchaseOrderListCreateView,
+    PurchaseRequisitionActionView,
+    PurchaseRequisitionListCreateView,
+    SupplierQuotationActionView,
+    SupplierQuotationListCreateView,
+)
+
+urlpatterns = [
+    path('tenants/<uuid:tenant_id>/purchasing/dashboard/', PurchaseDashboardView.as_view(), name='tenant-purchasing-dashboard'),
+    path(
+        'tenants/<uuid:tenant_id>/purchasing/requisitions/',
+        PurchaseRequisitionListCreateView.as_view(),
+        name='tenant-purchasing-requisition-list-create',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/purchasing/requisitions/<uuid:requisition_id>/<str:action>/',
+        PurchaseRequisitionActionView.as_view(),
+        name='tenant-purchasing-requisition-action',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/purchasing/quotations/',
+        SupplierQuotationListCreateView.as_view(),
+        name='tenant-purchasing-quotation-list-create',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/purchasing/quotations/<uuid:quotation_id>/<str:action>/',
+        SupplierQuotationActionView.as_view(),
+        name='tenant-purchasing-quotation-action',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/purchasing/orders/',
+        PurchaseOrderListCreateView.as_view(),
+        name='tenant-purchasing-order-list-create',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/purchasing/orders/<uuid:po_id>/',
+        PurchaseOrderDetailView.as_view(),
+        name='tenant-purchasing-order-detail',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/purchasing/orders/<uuid:po_id>/<str:action>/',
+        PurchaseOrderActionView.as_view(),
+        name='tenant-purchasing-order-action',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/purchasing/grns/',
+        GoodsReceiptListCreateView.as_view(),
+        name='tenant-purchasing-grn-list-create',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/purchasing/bills/',
+        PurchaseBillListCreateView.as_view(),
+        name='tenant-purchasing-bill-list-create',
+    ),
+    path(
+        'tenants/<uuid:tenant_id>/purchasing/bills/<uuid:bill_id>/cancel/',
+        PurchaseBillCancelView.as_view(),
+        name='tenant-purchasing-bill-cancel',
+    ),
+]

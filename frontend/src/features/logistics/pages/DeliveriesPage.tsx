@@ -26,6 +26,8 @@ import { Select } from '@/components/ui/Select';
 import { TableSkeleton } from '@/components/ui/Skeleton';
 import { DataTable, type TableColumn } from '@/components/ui/Table';
 import { Textarea } from '@/components/ui/Textarea';
+import { env } from '@/config/env';
+import { fileService } from '@/services/api/fileService';
 import { fetchEmployees } from '@/features/employees/slice/employeeSlice';
 import { fetchDispatches } from '@/features/fulfilment/slice/fulfilmentSlice';
 import { logisticsService } from '@/features/logistics/services/logisticsService';
@@ -98,6 +100,7 @@ export const DeliveriesPage: React.FC = () => {
   const [recipientPhone, setRecipientPhone] = React.useState('');
   const [proofType, setProofType] = React.useState<ProofVerificationMethod>('signed_challan');
   const [podFileName, setPodFileName] = React.useState('');
+  const [podFileObj, setPodFileObj] = React.useState<File | null>(null);
   const [podNotes, setPodNotes] = React.useState('');
   const [partialQtys, setPartialQtys] = React.useState<Record<string, number>>({});
   const [podKey, setPodKey] = React.useState('');
@@ -241,7 +244,8 @@ export const DeliveriesPage: React.FC = () => {
     setRecipientName(task.customerName);
     setRecipientPhone('');
     setProofType('signed_challan');
-    setPodFileName(`${task.challanNumber}-pod.pdf`);
+    setPodFileName(env.apiMode === 'mock' ? `${task.challanNumber}-pod.pdf` : '');
+    setPodFileObj(null);
     setPodNotes('');
     setPodKey(`pod-ui-${Date.now()}`);
   };
@@ -250,6 +254,15 @@ export const DeliveriesPage: React.FC = () => {
     if (!activeTenantId || !podTarget) return;
     setActing(true);
     try {
+      let uploadedFileId: string | undefined;
+      if (env.apiMode === 'api' && podFileObj) {
+        const uploaded = await fileService.uploadTenantFile(activeTenantId, podFileObj, {
+          category: 'deliveries',
+          associatedModel: 'logistics.DeliveryTask',
+          associatedObjectId: podTarget.id,
+        });
+        uploadedFileId = uploaded.id;
+      }
       const updated = await logisticsService.completeDeliveryWithProof(
         activeTenantId,
         podTarget.id,
@@ -260,16 +273,18 @@ export const DeliveriesPage: React.FC = () => {
           confirmationTime: new Date().toISOString(),
           proofType,
           notes: podNotes,
-          attachment: podFileName.trim()
-            ? {
-                fileName: podFileName.trim(),
-                mimeType: 'application/pdf',
-                sizeLabel: '250 KB (Mock)',
-                mockStorageRef: `mock://pods/${activeTenantId}/${podFileName.trim()}`,
-                isMockUpload: true,
-                note: 'Mock attachment reference only; no file uploaded.',
-              }
-            : undefined,
+          attachmentFileId: uploadedFileId,
+          attachment:
+            env.apiMode === 'mock' && podFileName.trim()
+              ? {
+                  fileName: podFileName.trim(),
+                  mimeType: 'application/pdf',
+                  sizeLabel: '250 KB (Mock)',
+                  mockStorageRef: `mock://pods/${activeTenantId}/${podFileName.trim()}`,
+                  isMockUpload: true,
+                  note: 'Mock attachment reference only; no file uploaded.',
+                }
+              : undefined,
           itemDeliveries:
             podMode === 'partial'
               ? podTarget.items.map((i) => ({
@@ -785,16 +800,35 @@ export const DeliveriesPage: React.FC = () => {
               </FormField>
             </div>
 
-            <FormField
-              label="POD Attachment Reference (Mock Upload Contract)"
-              hint="Mock filename reference only — actual media upload requires signed cloud URLs in Django."
-            >
-              <Input
-                value={podFileName}
-                onChange={(e) => setPodFileName(e.target.value)}
-                className="font-mono"
-              />
-            </FormField>
+            {env.apiMode === 'api' ? (
+              <FormField
+                label="Signed POD / Proof Attachment (Cloud Upload)"
+                hint="Optional PDF, JPEG, PNG, or WebP proof uploaded securely to Supabase Storage."
+              >
+                <div className="flex items-center gap-3">
+                  <Input
+                    type="file"
+                    accept=".pdf,image/png,image/jpeg,image/webp"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      setPodFileObj(f);
+                      setPodFileName(f?.name ?? '');
+                    }}
+                  />
+                </div>
+              </FormField>
+            ) : (
+              <FormField
+                label="POD Attachment Reference (Mock Upload Contract)"
+                hint="Mock filename reference only — actual media upload requires signed cloud URLs in Django."
+              >
+                <Input
+                  value={podFileName}
+                  onChange={(e) => setPodFileName(e.target.value)}
+                  className="font-mono"
+                />
+              </FormField>
+            )}
 
             <FormField label="Handover Notes">
               <Textarea rows={2} value={podNotes} onChange={(e) => setPodNotes(e.target.value)} />

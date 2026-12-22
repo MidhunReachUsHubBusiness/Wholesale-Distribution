@@ -35,21 +35,27 @@ export function formatDateTime(isoDate: string | null | undefined): string {
   });
 }
 
-export function formatCurrency(amount: number, currency = 'INR'): string {
+export function formatCurrency(
+  amount: number | string | null | undefined,
+  currency = 'INR',
+): string {
+  const num = Number(amount ?? 0);
+  const safe = Number.isFinite(num) ? num : 0;
   const locale = currency === 'INR' ? 'en-IN' : 'en-US';
   try {
     return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency,
       maximumFractionDigits: 2,
-    }).format(amount);
+    }).format(safe);
   } catch {
-    return `${currency} ${amount.toFixed(2)}`;
+    return `${currency} ${safe.toFixed(2)}`;
   }
 }
 
-export function formatNumber(value: number): string {
-  return new Intl.NumberFormat('en-IN').format(value);
+export function formatNumber(value: number | string | null | undefined): string {
+  const num = Number(value ?? 0);
+  return new Intl.NumberFormat('en-IN').format(Number.isFinite(num) ? num : 0);
 }
 
 export function getInitials(name: string | null | undefined): string {

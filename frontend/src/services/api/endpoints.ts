@@ -15,6 +15,14 @@ export const API_ENDPOINTS = {
     resendVerification: '/auth/resend-verification/',
     updateProfile: '/auth/profile/',
     changePassword: '/auth/change-password/',
+    avatar: '/auth/avatar/',
+  },
+  files: {
+    upload: (tenantId: string) => `/tenants/${tenantId}/files/upload/`,
+    signUpload: (tenantId: string) => `/tenants/${tenantId}/files/sign-upload/`,
+    verify: (tenantId: string, fileId: string) => `/tenants/${tenantId}/files/${fileId}/verify/`,
+    downloadUrl: (tenantId: string, fileId: string) => `/tenants/${tenantId}/files/${fileId}/download-url/`,
+    detail: (tenantId: string, fileId: string) => `/tenants/${tenantId}/files/${fileId}/`,
   },
   tenants: {
     list: '/tenants/',

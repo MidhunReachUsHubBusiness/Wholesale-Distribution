@@ -6,6 +6,7 @@ import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { useAppDispatch } from '@/app/store/hooks';
+import { env } from '@/config/env';
 import { AlertBanner } from '@/components/feedback/AlertBanner';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
@@ -96,8 +97,13 @@ export const EmailVerificationPage: React.FC = () => {
             Verify your email address
           </h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-            Enter the 6-digit verification code sent to your email. Mock code:{' '}
-            <span className="font-mono font-semibold text-slate-800 dark:text-zinc-200">123456</span>
+            Enter the 6-digit verification code sent to your email.
+            {env.apiMode === 'mock' && (
+              <>
+                {' '}Mock code:{' '}
+                <span className="font-mono font-semibold text-slate-800 dark:text-zinc-200">123456</span>
+              </>
+            )}
           </p>
         </div>
 

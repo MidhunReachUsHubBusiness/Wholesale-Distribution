@@ -12,6 +12,7 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { FormField } from '@/components/ui/FormField';
 import { Input } from '@/components/ui/Input';
 import { PasswordInput } from '@/components/ui/PasswordInput';
+import { env } from '@/config/env';
 import { DemoCredentialsPanel } from '@/features/auth/components/DemoCredentialsPanel';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import {
@@ -190,14 +191,16 @@ export const LoginPage: React.FC = () => {
         </CardContent>
       </Card>
 
-      <DemoCredentialsPanel
-        onSelect={(email, password) => {
-          setValue('email', email, { shouldValidate: true });
-          setValue('password', password, { shouldValidate: true });
-          dispatch(clearAuthError());
-          setUnverifiedEmail(null);
-        }}
-      />
+      {env.apiMode === 'mock' && (
+        <DemoCredentialsPanel
+          onSelect={(email, password) => {
+            setValue('email', email, { shouldValidate: true });
+            setValue('password', password, { shouldValidate: true });
+            dispatch(clearAuthError());
+            setUnverifiedEmail(null);
+          }}
+        />
+      )}
     </div>
   );
 };
