@@ -6,11 +6,23 @@ from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from shared.exceptions import AppBaseException
 
 from .models import EmailVerificationCode, PasswordResetToken, User, hash_secret_token
+
+
+def revoke_all_user_refresh_tokens(user: User) -> None:
+    """Blacklist all active refresh tokens for a user (password reset/change/suspension)."""
+    tokens = OutstandingToken.objects.filter(user=user).exclude(
+        id__in=BlacklistedToken.objects.values_list('token_id', flat=True)
+    )
+    BlacklistedToken.objects.bulk_create(
+        [BlacklistedToken(token=t) for t in tokens],
+        ignore_conflicts=True,
+    )
 
 
 def issue_jwt_pair(user: User) -> tuple[str, str]:
@@ -153,3 +165,4 @@ def complete_password_reset(*, raw_token: str, new_password: str) -> None:
 
     token_obj.used_at = timezone.now()
     token_obj.save(update_fields=['used_at', 'updated_at'])
+    revoke_all_user_refresh_tokens(user)

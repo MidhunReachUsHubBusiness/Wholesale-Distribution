@@ -121,6 +121,17 @@ def create_invitation_for_tenant(
             code='ALREADY_A_MEMBER',
             status_code=409,
         )
+    if BusinessInvitation.objects.filter(
+        tenant=tenant,
+        invitee_email__iexact=invitee_email,
+        status=BusinessInvitation.Status.PENDING,
+        expires_at__gt=timezone.now(),
+    ).exists():
+        raise AppBaseException(
+            'An active pending invitation already exists for this email address.',
+            code='INVITATION_ALREADY_PENDING',
+            status_code=409,
+        )
 
     return BusinessInvitation.objects.create(
         tenant=tenant,
@@ -170,6 +181,13 @@ def accept_business_invitation(*, user, invite_code: str) -> tuple[BusinessInvit
             'Target business is currently suspended.',
             code='TENANT_SUSPENDED',
             status_code=403,
+        )
+
+    if not invitation.role.is_active or invitation.role.tenant_id != invitation.tenant_id:
+        raise AppBaseException(
+            'Assigned role on this invitation is no longer active.',
+            code='INACTIVE_ROLE',
+            status_code=400,
         )
 
     primary_branch = invitation.tenant.branches.filter(is_primary=True).first()

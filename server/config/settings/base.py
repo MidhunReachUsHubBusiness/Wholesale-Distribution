@@ -200,6 +200,16 @@ SPECTACULAR_SETTINGS = {
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
     'COMPONENT_SPLIT_REQUEST': True,
+    'POSTPROCESSING_HOOKS': [
+        'drf_spectacular.hooks.postprocess_schema_enums',
+        'drf_spectacular.contrib.djangorestframework_camel_case.camelize_serializer_fields',
+    ],
+    'ENUM_NAME_OVERRIDES': {
+        'UserStatusEnum': 'apps.accounts.models.User.Status',
+        'TenantStatusEnum': 'apps.tenancy.models.Tenant.Status',
+        'ActiveInactiveStatusEnum': [('active', 'Active'), ('inactive', 'Inactive')],
+        'InvitationStatusEnum': 'apps.tenancy.models.BusinessInvitation.Status',
+    },
 }
 
 # CORS & CSRF headers matching React frontend Axios client (X-Tenant-ID, X-CSRFToken, Idempotency-Key)

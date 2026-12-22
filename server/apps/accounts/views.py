@@ -1,8 +1,8 @@
 from django.conf import settings
 from django.core.mail import send_mail
 from django.utils import timezone
-from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers as drf_serializers
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
@@ -14,6 +14,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from apps.tenancy.models import BusinessMembership
 from apps.tenancy.serializers import UserBusinessMembershipSerializer
 
+from .authentication import _enforce_csrf
 from .cookies import clear_auth_cookies, set_auth_cookies
 from .models import EmailVerificationCode, User
 from .serializers import (
@@ -33,6 +34,7 @@ from .services import (
     initiate_password_reset,
     issue_jwt_pair,
     register_user_account,
+    revoke_all_user_refresh_tokens,
     verify_user_email,
 )
 
@@ -41,7 +43,20 @@ class RegisterView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    @extend_schema(tags=['Auth'], request=RegisterSerializer, responses={201: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Auth'],
+        request=RegisterSerializer,
+        responses={
+            201: inline_serializer(
+                'RegisterResponse',
+                fields={
+                    'user': UserSerializer(),
+                    'verification_required': drf_serializers.BooleanField(),
+                    'message': drf_serializers.CharField(),
+                },
+            )
+        },
+    )
     def post(self, request: Request) -> Response:
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -60,7 +75,19 @@ class VerifyEmailView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    @extend_schema(tags=['Auth'], request=VerifyEmailSerializer, responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Auth'],
+        request=VerifyEmailSerializer,
+        responses={
+            200: inline_serializer(
+                'VerifyEmailResponse',
+                fields={
+                    'user': UserSerializer(),
+                    'access_token': drf_serializers.CharField(),
+                },
+            )
+        },
+    )
     def post(self, request: Request) -> Response:
         serializer = VerifyEmailSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -84,7 +111,16 @@ class ResendVerificationView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    @extend_schema(tags=['Auth'], request=ResendVerificationSerializer, responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Auth'],
+        request=ResendVerificationSerializer,
+        responses={
+            200: inline_serializer(
+                'MessageResponse',
+                fields={'message': drf_serializers.CharField()},
+            )
+        },
+    )
     def post(self, request: Request) -> Response:
         serializer = ResendVerificationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -109,7 +145,19 @@ class LoginView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    @extend_schema(tags=['Auth'], request=LoginSerializer, responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Auth'],
+        request=LoginSerializer,
+        responses={
+            200: inline_serializer(
+                'LoginResponse',
+                fields={
+                    'user': UserSerializer(),
+                    'access_token': drf_serializers.CharField(),
+                },
+            )
+        },
+    )
     def post(self, request: Request) -> Response:
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -134,11 +182,21 @@ class LogoutView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    @extend_schema(tags=['Auth'], responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Auth'],
+        request=None,
+        responses={
+            200: inline_serializer(
+                'LogoutResponse',
+                fields={'success': drf_serializers.BooleanField()},
+            )
+        },
+    )
     def post(self, request: Request) -> Response:
         refresh_cookie_name = getattr(settings, 'JWT_AUTH_REFRESH_COOKIE', 'vantix_refresh')
         raw_refresh = request.COOKIES.get(refresh_cookie_name)
         if raw_refresh:
+            _enforce_csrf(request)
             try:
                 token = RefreshToken(raw_refresh)
                 token.blacklist()
@@ -158,7 +216,16 @@ class TokenRefreshView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    @extend_schema(tags=['Auth'], responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Auth'],
+        request=None,
+        responses={
+            200: inline_serializer(
+                'TokenRefreshResponse',
+                fields={'access_token': drf_serializers.CharField()},
+            )
+        },
+    )
     def post(self, request: Request) -> Response:
         refresh_cookie_name = getattr(settings, 'JWT_AUTH_REFRESH_COOKIE', 'vantix_refresh')
         raw_refresh = request.COOKIES.get(refresh_cookie_name)
@@ -167,6 +234,8 @@ class TokenRefreshView(APIView):
                 {'code': 'REFRESH_TOKEN_MISSING', 'message': 'Session refresh token not found.'},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
+
+        _enforce_csrf(request)
 
         try:
             old_refresh = RefreshToken(raw_refresh)
@@ -195,7 +264,18 @@ class TokenRefreshView(APIView):
 class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(tags=['Auth'], responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Auth'],
+        responses={
+            200: inline_serializer(
+                'AuthMeResponse',
+                fields={
+                    'user': UserSerializer(),
+                    'memberships': UserBusinessMembershipSerializer(many=True),
+                },
+            )
+        },
+    )
     def get(self, request: Request) -> Response:
         memberships = (
             BusinessMembership.objects.select_related('tenant', 'role')
@@ -239,7 +319,16 @@ class ProfileView(APIView):
 class ChangePasswordView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(tags=['Auth'], request=ChangePasswordSerializer, responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Auth'],
+        request=ChangePasswordSerializer,
+        responses={
+            200: inline_serializer(
+                'ChangePasswordResponse',
+                fields={'message': drf_serializers.CharField()},
+            )
+        },
+    )
     def post(self, request: Request) -> Response:
         serializer = ChangePasswordSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
@@ -247,6 +336,7 @@ class ChangePasswordView(APIView):
         user.set_password(serializer.validated_data['new_password'])
         user.password_changed_at = timezone.now()
         user.save(update_fields=['password', 'password_changed_at', 'updated_at'])
+        revoke_all_user_refresh_tokens(user)
         return Response({'message': 'Password updated successfully.'}, status=status.HTTP_200_OK)
 
 
@@ -254,7 +344,16 @@ class ForgotPasswordView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    @extend_schema(tags=['Auth'], request=ForgotPasswordSerializer, responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Auth'],
+        request=ForgotPasswordSerializer,
+        responses={
+            200: inline_serializer(
+                'ForgotPasswordResponse',
+                fields={'message': drf_serializers.CharField()},
+            )
+        },
+    )
     def post(self, request: Request) -> Response:
         serializer = ForgotPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -273,7 +372,16 @@ class ResetPasswordView(APIView):
     permission_classes = [AllowAny]
     authentication_classes = []
 
-    @extend_schema(tags=['Auth'], request=ResetPasswordSerializer, responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Auth'],
+        request=ResetPasswordSerializer,
+        responses={
+            200: inline_serializer(
+                'ResetPasswordResponse',
+                fields={'message': drf_serializers.CharField()},
+            )
+        },
+    )
     def post(self, request: Request) -> Response:
         serializer = ResetPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

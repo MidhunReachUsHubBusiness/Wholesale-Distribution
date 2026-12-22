@@ -1,8 +1,8 @@
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
-from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
+from rest_framework import serializers as drf_serializers
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
@@ -25,6 +25,7 @@ from .serializers import (
     InvitationSerializer,
     TenantSerializer,
     UpdateEmployeeSerializer,
+    UpdateTenantSerializer,
     UserBusinessMembershipSerializer,
 )
 from .services import (
@@ -37,7 +38,11 @@ from .services import (
 class TenantListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(tags=['Tenants'], responses={200: UserBusinessMembershipSerializer(many=True)})
+    @extend_schema(
+        tags=['Tenants'],
+        operation_id='tenants_list',
+        responses={200: UserBusinessMembershipSerializer(many=True)},
+    )
     def get(self, request: Request) -> Response:
         memberships = (
             BusinessMembership.objects.select_related('tenant', 'role')
@@ -49,7 +54,20 @@ class TenantListCreateView(APIView):
             status=status.HTTP_200_OK,
         )
 
-    @extend_schema(tags=['Tenants'], request=CreateTenantSerializer, responses={201: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Tenants'],
+        operation_id='tenants_create',
+        request=CreateTenantSerializer,
+        responses={
+            201: inline_serializer(
+                'CreateTenantResponse',
+                fields={
+                    'tenant': TenantSerializer(),
+                    'membership': UserBusinessMembershipSerializer(),
+                },
+            )
+        },
+    )
     def post(self, request: Request) -> Response:
         serializer = CreateTenantSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -73,49 +91,29 @@ class TenantDetailView(APIView):
         'PATCH': ('business.update',),
     }
 
-    @extend_schema(tags=['Tenants'], responses={200: TenantSerializer})
+    @extend_schema(
+        tags=['Tenants'],
+        operation_id='tenants_retrieve',
+        responses={200: TenantSerializer},
+    )
     def get(self, request: Request, tenant_id: str) -> Response:
         return Response(TenantSerializer(request.tenant).data, status=status.HTTP_200_OK)
 
-    @extend_schema(tags=['Tenants'], responses={200: TenantSerializer})
+    @extend_schema(
+        tags=['Tenants'],
+        operation_id='tenants_partial_update',
+        request=UpdateTenantSerializer,
+        responses={200: TenantSerializer},
+    )
     def patch(self, request: Request, tenant_id: str) -> Response:
         tenant: Tenant = request.tenant
-        body = dict(request.data)
-        address = body.get('address') if isinstance(body.get('address'), dict) else {}
-        reg = body.get('registration') if isinstance(body.get('registration'), dict) else {}
-        prefs = body.get('preferences') if isinstance(body.get('preferences'), dict) else {}
+        serializer = UpdateTenantSerializer(instance=tenant, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
 
-        merged = {**address, **reg, **prefs, **body}
-        editable_fields = (
-            'name',
-            'legal_name',
-            'logo_url',
-            'business_type',
-            'category',
-            'description',
-            'email',
-            'phone',
-            'website',
-            'contact_person',
-            'address_line1',
-            'address_line2',
-            'city',
-            'state',
-            'country',
-            'postal_code',
-            'tax_registration_type',
-            'gstin',
-            'pan',
-            'registration_number',
-            'currency',
-            'timezone',
-            'financial_year_start',
-            'date_format',
-            'time_format',
-        )
-        for field in editable_fields:
-            if field in merged and merged[field] is not None:
-                setattr(tenant, field, str(merged[field]).strip())
+        for field, value in serializer.validated_data.items():
+            if isinstance(value, str):
+                value = value.strip()
+            setattr(tenant, field, value)
 
         tenant.save()
         return Response(TenantSerializer(tenant).data, status=status.HTTP_200_OK)
@@ -128,12 +126,21 @@ class BranchListCreateView(APIView):
         'POST': ('branches.create',),
     }
 
-    @extend_schema(tags=['Branches'], responses={200: BranchSerializer(many=True)})
+    @extend_schema(
+        tags=['Branches'],
+        operation_id='tenants_branches_list',
+        responses={200: BranchSerializer(many=True)},
+    )
     def get(self, request: Request, tenant_id: str) -> Response:
         branches = Branch.objects.filter(tenant=request.tenant)
         return Response(BranchSerializer(branches, many=True).data, status=status.HTTP_200_OK)
 
-    @extend_schema(tags=['Branches'], request=BranchWriteSerializer, responses={201: BranchSerializer})
+    @extend_schema(
+        tags=['Branches'],
+        operation_id='tenants_branches_create',
+        request=BranchWriteSerializer,
+        responses={201: BranchSerializer},
+    )
     @transaction.atomic
     def post(self, request: Request, tenant_id: str) -> Response:
         serializer = BranchWriteSerializer(data=request.data)
@@ -183,7 +190,21 @@ class BranchDetailView(APIView):
             raise AppBaseException('Branch not found.', code='BRANCH_NOT_FOUND', status_code=404)
         return branch
 
-    @extend_schema(tags=['Branches'], responses={200: BranchSerializer})
+    @extend_schema(
+        tags=['Branches'],
+        operation_id='tenants_branches_retrieve',
+        responses={200: BranchSerializer},
+    )
+    def get(self, request: Request, tenant_id: str, branch_id: str) -> Response:
+        branch = self._get_branch(request.tenant, branch_id)
+        return Response(BranchSerializer(branch).data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        tags=['Branches'],
+        operation_id='tenants_branches_partial_update',
+        request=BranchWriteSerializer,
+        responses={200: BranchSerializer},
+    )
     @transaction.atomic
     def patch(self, request: Request, tenant_id: str, branch_id: str) -> Response:
         branch = self._get_branch(request.tenant, branch_id)
@@ -207,7 +228,17 @@ class BranchDetailView(APIView):
         branch.save()
         return Response(BranchSerializer(branch).data, status=status.HTTP_200_OK)
 
-    @extend_schema(tags=['Branches'], responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Branches'],
+        operation_id='tenants_branches_destroy',
+        request=None,
+        responses={
+            200: inline_serializer(
+                'BranchDeleteResponse',
+                fields={'success': drf_serializers.BooleanField()},
+            )
+        },
+    )
     def delete(self, request: Request, tenant_id: str, branch_id: str) -> Response:
         branch = self._get_branch(request.tenant, branch_id)
         if branch.is_primary:
@@ -224,7 +255,22 @@ class EmployeeListView(APIView):
     permission_classes = [HasTenantPermission]
     required_permissions = ('employees.view',)
 
-    @extend_schema(tags=['Employees'], responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Employees'],
+        operation_id='tenants_employees_list',
+        responses={
+            200: inline_serializer(
+                'PaginatedEmployeeResponse',
+                fields={
+                    'items': EmployeeSerializer(many=True),
+                    'total': drf_serializers.IntegerField(),
+                    'page': drf_serializers.IntegerField(),
+                    'page_size': drf_serializers.IntegerField(),
+                    'total_pages': drf_serializers.IntegerField(),
+                },
+            )
+        },
+    )
     def get(self, request: Request, tenant_id: str) -> Response:
         qs = (
             BusinessMembership.objects.select_related('user', 'role', 'branch')
@@ -272,17 +318,56 @@ class EmployeeDetailView(APIView):
             raise AppBaseException('Employee not found.', code='EMPLOYEE_NOT_FOUND', status_code=404)
         return emp
 
-    @extend_schema(tags=['Employees'], responses={200: EmployeeSerializer})
+    @extend_schema(
+        tags=['Employees'],
+        operation_id='tenants_employees_retrieve',
+        responses={200: EmployeeSerializer},
+    )
     def get(self, request: Request, tenant_id: str, employee_id: str) -> Response:
         emp = self._get_emp(request.tenant, employee_id)
         return Response(EmployeeSerializer(emp).data, status=status.HTTP_200_OK)
 
-    @extend_schema(tags=['Employees'], request=UpdateEmployeeSerializer, responses={200: EmployeeSerializer})
+    @extend_schema(
+        tags=['Employees'],
+        operation_id='tenants_employees_partial_update',
+        request=UpdateEmployeeSerializer,
+        responses={200: EmployeeSerializer},
+    )
+    @transaction.atomic
     def patch(self, request: Request, tenant_id: str, employee_id: str) -> Response:
         emp = self._get_emp(request.tenant, employee_id)
         serializer = UpdateEmployeeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+
+        # Guard against non-owners modifying the Business Owner or Platform Admin identity fields.
+        if emp.is_owner and not request.membership.is_owner and emp.user_id != request.user.id:
+            raise AppBaseException(
+                'Only the Business Owner may modify owner employee attributes.',
+                code='OWNER_PROFILE_PROTECTED',
+                status_code=403,
+            )
+
+        wants_user_update = any(k in data for k in ('first_name', 'last_name', 'phone'))
+        if wants_user_update:
+            if emp.user.is_platform_admin and emp.user_id != request.user.id:
+                raise AppBaseException(
+                    'Platform administrator account fields cannot be altered via workspace employee edit.',
+                    code='PROTECTED_USER_PROFILE',
+                    status_code=403,
+                )
+            user_fields = []
+            if 'first_name' in data:
+                emp.user.first_name = data['first_name'].strip()
+                user_fields.append('first_name')
+            if 'last_name' in data:
+                emp.user.last_name = data['last_name'].strip()
+                user_fields.append('last_name')
+            if 'phone' in data:
+                emp.user.phone = data['phone'].strip()
+                user_fields.append('phone')
+            if user_fields:
+                emp.user.save(update_fields=[*user_fields, 'updated_at'])
 
         if 'role_id' in data:
             role = Role.objects.filter(id=data['role_id'], tenant=request.tenant, is_active=True).first()
@@ -299,15 +384,19 @@ class EmployeeDetailView(APIView):
         if 'department' in data:
             emp.department = data['department'].strip()
 
-        if 'branch_id' in data and data['branch_id']:
-            branch = Branch.objects.filter(id=data['branch_id'], tenant=request.tenant).first()
-            if branch is None:
-                raise AppBaseException('Branch does not belong to this tenant.', code='INVALID_BRANCH', status_code=400)
-            emp.branch = branch
+        if 'branch_id' in data:
+            if data['branch_id'] is None:
+                emp.branch = None
+            else:
+                branch = Branch.objects.filter(id=data['branch_id'], tenant=request.tenant).first()
+                if branch is None:
+                    raise AppBaseException('Branch does not belong to this tenant.', code='INVALID_BRANCH', status_code=400)
+                emp.branch = branch
         elif data.get('branch_name'):
             branch = Branch.objects.filter(tenant=request.tenant, name__iexact=data['branch_name'].strip()).first()
-            if branch:
-                emp.branch = branch
+            if branch is None:
+                raise AppBaseException('Selected branch name was not found in this business.', code='INVALID_BRANCH', status_code=400)
+            emp.branch = branch
 
         emp.save()
         return Response(EmployeeSerializer(emp).data, status=status.HTTP_200_OK)
@@ -317,7 +406,12 @@ class EmployeeStatusView(APIView):
     permission_classes = [HasTenantPermission]
     required_permissions = ('employees.deactivate',)
 
-    @extend_schema(tags=['Employees'], request=EmployeeStatusSerializer, responses={200: EmployeeSerializer})
+    @extend_schema(
+        tags=['Employees'],
+        operation_id='tenants_employees_status_update',
+        request=EmployeeStatusSerializer,
+        responses={200: EmployeeSerializer},
+    )
     def patch(self, request: Request, tenant_id: str, employee_id: str) -> Response:
         emp = (
             BusinessMembership.objects.select_related('user', 'role', 'branch')
@@ -350,14 +444,23 @@ class TenantInvitationListCreateView(APIView):
         'POST': ('invitations.create',),
     }
 
-    @extend_schema(tags=['Invitations'], responses={200: InvitationSerializer(many=True)})
+    @extend_schema(
+        tags=['Invitations'],
+        operation_id='tenants_invitations_list',
+        responses={200: InvitationSerializer(many=True)},
+    )
     def get(self, request: Request, tenant_id: str) -> Response:
         invites = BusinessInvitation.objects.select_related('tenant', 'role', 'invited_by').filter(
             tenant=request.tenant
         )
         return Response(InvitationSerializer(invites, many=True).data, status=status.HTTP_200_OK)
 
-    @extend_schema(tags=['Invitations'], request=CreateInvitationSerializer, responses={201: InvitationSerializer})
+    @extend_schema(
+        tags=['Invitations'],
+        operation_id='tenants_invitations_create',
+        request=CreateInvitationSerializer,
+        responses={201: InvitationSerializer},
+    )
     def post(self, request: Request, tenant_id: str) -> Response:
         serializer = CreateInvitationSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -381,7 +484,12 @@ class TenantInvitationRevokeView(APIView):
     permission_classes = [HasTenantPermission]
     required_permissions = ('invitations.revoke',)
 
-    @extend_schema(tags=['Invitations'], responses={200: InvitationSerializer})
+    @extend_schema(
+        tags=['Invitations'],
+        operation_id='tenants_invitations_revoke',
+        request=None,
+        responses={200: InvitationSerializer},
+    )
     def post(self, request: Request, tenant_id: str, invitation_id: str) -> Response:
         invite = BusinessInvitation.objects.filter(id=invitation_id, tenant=request.tenant).first()
         if invite is None:
@@ -401,7 +509,12 @@ class TenantInvitationResendView(APIView):
     permission_classes = [HasTenantPermission]
     required_permissions = ('invitations.create',)
 
-    @extend_schema(tags=['Invitations'], responses={200: InvitationSerializer})
+    @extend_schema(
+        tags=['Invitations'],
+        operation_id='tenants_invitations_resend',
+        request=None,
+        responses={200: InvitationSerializer},
+    )
     def post(self, request: Request, tenant_id: str, invitation_id: str) -> Response:
         invite = BusinessInvitation.objects.filter(id=invitation_id, tenant=request.tenant).first()
         if invite is None:
@@ -421,7 +534,20 @@ class TenantInvitationResendView(APIView):
 class InvitationLookupView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(tags=['Invitations'], responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Invitations'],
+        operation_id='invitations_lookup',
+        responses={
+            200: inline_serializer(
+                'InvitationLookupResponse',
+                fields={
+                    'invitation': InvitationSerializer(),
+                    'can_accept': drf_serializers.BooleanField(),
+                    'reason': drf_serializers.CharField(allow_null=True),
+                },
+            )
+        },
+    )
     def get(self, request: Request, code: str) -> Response:
         invite = (
             BusinessInvitation.objects.select_related('tenant', 'role', 'invited_by')
@@ -459,7 +585,20 @@ class InvitationLookupView(APIView):
 class InvitationAcceptView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(tags=['Invitations'], responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Invitations'],
+        operation_id='invitations_accept',
+        request=None,
+        responses={
+            200: inline_serializer(
+                'InvitationAcceptResponse',
+                fields={
+                    'invitation': InvitationSerializer(),
+                    'membership': UserBusinessMembershipSerializer(),
+                },
+            )
+        },
+    )
     def post(self, request: Request, code: str) -> Response:
         invite, membership = accept_business_invitation(user=request.user, invite_code=code)
         return Response(
@@ -474,7 +613,17 @@ class InvitationAcceptView(APIView):
 class InvitationRejectView(APIView):
     permission_classes = [IsAuthenticated]
 
-    @extend_schema(tags=['Invitations'], responses={200: OpenApiTypes.OBJECT})
+    @extend_schema(
+        tags=['Invitations'],
+        operation_id='invitations_reject',
+        request=None,
+        responses={
+            200: inline_serializer(
+                'InvitationRejectResponse',
+                fields={'invitation': InvitationSerializer()},
+            )
+        },
+    )
     def post(self, request: Request, code: str) -> Response:
         invite = BusinessInvitation.objects.filter(invite_code__iexact=code.strip()).first()
         if invite is None:

@@ -14,6 +14,7 @@ from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
+from apps.tenancy.serializers import UpdateEmployeeSerializer, UpdateTenantSerializer
 from shared.exceptions import custom_exception_handler
 from shared.storage.django_backend import SupabaseDjangoStorage
 from shared.utilities.db import build_supabase_postgres_config
@@ -113,3 +114,74 @@ class FoundationConfigTests(SimpleTestCase):
         self.assertEqual(resp.data['code'], 'INVALID')
         self.assertEqual(resp.data['message'], 'Must be between 0 and 28.')
         self.assertEqual(resp.data['fieldErrors'], {'tax_rate': 'Must be between 0 and 28.'})
+
+    def test_openapi_schema_includes_dual_jwt_security_and_enum_overrides(self) -> None:
+        schema_res = self.client.get('/api/v1/schema/?format=json')
+        self.assertEqual(schema_res.status_code, status.HTTP_200_OK)
+        schema = schema_res.json()
+        security_schemes = schema['components']['securitySchemes']
+        self.assertIn('jwtBearerAuth', security_schemes)
+        self.assertIn('jwtCookieAuth', security_schemes)
+
+        schemas = schema['components']['schemas']
+        self.assertIn('TenantStatusEnum', schemas)
+        self.assertIn('ActiveInactiveStatusEnum', schemas)
+
+        paths = schema['paths']
+        self.assertIn('/api/v1/auth/logout/', paths)
+        self.assertIn('/api/v1/auth/token/refresh/', paths)
+        self.assertIn('/api/v1/tenants/{tenant_id}/employees/', paths)
+        self.assertIn('/api/v1/tenants/{tenant_id}/employees/{employee_id}/', paths)
+
+    def test_update_tenant_serializer_validation_and_protected_fields(self) -> None:
+        valid = UpdateTenantSerializer(
+            data={
+                'email': 'ops@apex.example',
+                'website': 'https://apex.example',
+                'logo_url': 'tenants/t1/logo.png',
+                'address': {'city': 'Mumbai', 'country': 'India'},
+                'registration': {
+                    'tax_registration_type': 'Regular GST',
+                    'gstin': '27ABCDE1234F1Z5',
+                    'pan': 'ABCDE1234F',
+                },
+            }
+        )
+        self.assertTrue(valid.is_valid(), valid.errors)
+        self.assertEqual(valid.validated_data['city'], 'Mumbai')
+        self.assertEqual(valid.validated_data['gstin'], '27ABCDE1234F1Z5')
+
+        for bad_payload, bad_key in [
+            ({'logo_url': 'data:image/png;base64,AAAA'}, 'logo_url'),
+            ({'plan_name': 'Enterprise'}, 'plan_name'),
+            ({'owner_id': '00000000-0000-0000-0000-000000000001'}, 'owner_id'),
+            ({'status': 'suspended'}, 'status'),
+            ({'gstin': 'INVALID-GST'}, 'gstin'),
+            ({'tax_registration_type': 'Unregistered', 'gstin': '27ABCDE1234F1Z5'}, 'gstin'),
+            ({'unexpected_key': 'value'}, 'unexpected_key'),
+        ]:
+            ser = UpdateTenantSerializer(data=bad_payload)
+            self.assertFalse(ser.is_valid())
+            self.assertIn(bad_key, ser.errors)
+
+    def test_update_employee_serializer_splits_full_name_and_blocks_protected_fields(self) -> None:
+        valid = UpdateEmployeeSerializer(
+            data={
+                'full_name': 'Aarav Patel',
+                'phone': '+91 9876543210',
+                'department': 'Logistics',
+            }
+        )
+        self.assertTrue(valid.is_valid(), valid.errors)
+        self.assertEqual(valid.validated_data['first_name'], 'Aarav')
+        self.assertEqual(valid.validated_data['last_name'], 'Patel')
+        self.assertEqual(valid.validated_data['phone'], '+91 9876543210')
+
+        blank_name = UpdateEmployeeSerializer(data={'full_name': '   '})
+        self.assertFalse(blank_name.is_valid())
+        self.assertIn('full_name', blank_name.errors)
+
+        for protected_key in ('email', 'is_platform_admin', 'is_owner', 'status'):
+            blocked = UpdateEmployeeSerializer(data={protected_key: 'override'})
+            self.assertFalse(blocked.is_valid())
+            self.assertIn(protected_key, blocked.errors)
