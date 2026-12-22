@@ -1,0 +1,13 @@
+"""
+Celery application setup for asynchronous backend tasks (Phase 5/6 workers).
+"""
+
+import os
+
+from celery import Celery
+
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
+
+app = Celery('wholesale_saas')
+app.config_from_object('django.conf:settings', namespace='CELERY')
+app.autodiscover_tasks()
