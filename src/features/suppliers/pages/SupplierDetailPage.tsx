@@ -3,7 +3,6 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/PageHeader';
-import { AlertBanner } from '@/components/feedback/AlertBanner';
 import { PageSkeleton } from '@/components/feedback/PageSkeleton';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -11,9 +10,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { DataTable, type TableColumn } from '@/components/ui/Table';
 import { Tabs } from '@/components/ui/Tabs';
+import { billingService } from '@/features/billing/services/billingService';
+import type { PurchaseBill } from '@/features/billing/types/billing';
 import { usePermission } from '@/features/permissions/hooks/usePermission';
 import { productService } from '@/features/products/services/productService';
 import type { Product } from '@/features/products/types/product';
+import { purchasingService } from '@/features/purchasing/services/purchasingService';
+import type { PurchaseOrder } from '@/features/purchasing/types/purchasing';
 import { AssociateProductModal } from '@/features/suppliers/components/AssociateProductModal';
 import { supplierService } from '@/features/suppliers/services/supplierService';
 import type {
@@ -36,6 +39,8 @@ export const SupplierDetailPage: React.FC = () => {
   const [supplier, setSupplier] = React.useState<Supplier | null>(null);
   const [linkedProducts, setLinkedProducts] = React.useState<SupplierProductLink[]>([]);
   const [catalogProducts, setCatalogProducts] = React.useState<Product[]>([]);
+  const [supplierOrders, setSupplierOrders] = React.useState<PurchaseOrder[]>([]);
+  const [supplierBills, setSupplierBills] = React.useState<PurchaseBill[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [linkModalOpen, setLinkModalOpen] = React.useState(false);
 
@@ -43,17 +48,31 @@ export const SupplierDetailPage: React.FC = () => {
     if (!activeTenantId || !supplierId) return;
     setLoading(true);
     try {
-      const [sup, links, prods] = await Promise.all([
+      const [sup, links, prods, pos, bills] = await Promise.all([
         supplierService.getSupplierById(activeTenantId, supplierId),
         supplierService.getSupplierProducts(activeTenantId, supplierId),
         productService
           .getProducts(activeTenantId, { pageSize: 100 })
           .then((r) => r.items)
           .catch(() => []),
+        can('purchases.view')
+          ? purchasingService
+              .getPurchaseOrders(activeTenantId, { supplierId, pageSize: 20 })
+              .then((r) => r.items)
+              .catch(() => [])
+          : Promise.resolve([]),
+        can('purchases.view')
+          ? billingService
+              .getPurchaseBills(activeTenantId)
+              .then((list) => list.filter((b) => b.supplierId === supplierId))
+              .catch(() => [])
+          : Promise.resolve([]),
       ]);
       setSupplier(sup);
       setLinkedProducts(links);
       setCatalogProducts(prods);
+      setSupplierOrders(pos);
+      setSupplierBills(bills);
     } catch (err) {
       toast.error((err as ApiError).message || 'Supplier not found');
       navigate('/app/suppliers');
@@ -256,20 +275,40 @@ export const SupplierDetailPage: React.FC = () => {
 
       {tab === 'purchases' && (
         <div className="space-y-4">
-          <AlertBanner
-            variant="info"
-            title="Purchase Orders Module (Future Phase)"
-            message="Full Purchase Order creation and GRN receiving will arrive in a subsequent phase. Preview mock procurement summary below."
-          />
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-slate-500">Live Purchase Orders associated with {supplier.name}.</p>
+            {can('purchases.create_order') && (
+              <Link to="/app/purchasing/orders/new">
+                <Button size="xs" variant="outline">
+                  New Purchase Order
+                </Button>
+              </Link>
+            )}
+          </div>
           <Card>
             <CardContent className="divide-y divide-slate-100 p-0 text-xs dark:divide-zinc-800">
-              <div className="flex items-center justify-between px-5 py-3">
-                <div>
-                  <p className="font-medium text-slate-900 dark:text-zinc-100">PO-MOCK-2026-41</p>
-                  <p className="text-slate-500">Mock sample procurement record</p>
-                </div>
-                <Badge variant="success">Received</Badge>
-              </div>
+              {supplierOrders.length === 0 ? (
+                <p className="p-5 text-slate-500">No purchase orders recorded for this supplier yet.</p>
+              ) : (
+                supplierOrders.map((po) => (
+                  <div key={po.id} className="flex items-center justify-between px-5 py-3">
+                    <div>
+                      <Link
+                        to={`/app/purchasing/orders/${po.id}`}
+                        className="font-mono font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        {po.poNumber}
+                      </Link>
+                      <p className="text-slate-500">
+                        {po.destinationWarehouseName} &middot; {formatCurrency(po.grandTotal, currency)}
+                      </p>
+                    </div>
+                    <Badge variant={po.status === 'fully_received' ? 'success' : 'info'}>
+                      {po.status.replace(/_/g, ' ')}
+                    </Badge>
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
         </div>
@@ -277,19 +316,43 @@ export const SupplierDetailPage: React.FC = () => {
 
       {tab === 'payments' && (
         <div className="space-y-4">
-          <AlertBanner
-            variant="info"
-            title="Supplier Ledger & Payments (Future Phase)"
-            message="Accounting settlements and payment vouchers integrate here once the Finance module is added."
-          />
           <Card>
-            <CardContent className="p-5 text-xs">
-              <p className="text-slate-500">Current Mock Payable Balance</p>
-              <p className="mt-1 text-xl font-semibold text-slate-900 dark:text-zinc-100">
-                {formatCurrency(supplier.financial.outstandingBalance, currency)}
-              </p>
+            <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5 text-xs">
+              <div>
+                <p className="text-slate-500">Current Payable Balance (Onboarding + Bills)</p>
+                <p className="mt-1 text-xl font-semibold text-slate-900 dark:text-zinc-100">
+                  {formatCurrency(supplier.financial.outstandingBalance, currency)}
+                </p>
+              </div>
+              {can('purchases.manage_bills') && (
+                <Link to="/app/purchasing/bills">
+                  <Button size="xs" variant="outline">
+                    Open Purchase Bills
+                  </Button>
+                </Link>
+              )}
             </CardContent>
           </Card>
+          {supplierBills.length > 0 && (
+            <Card>
+              <CardContent className="divide-y divide-slate-100 p-0 text-xs dark:divide-zinc-800">
+                {supplierBills.map((b) => (
+                  <div key={b.id} className="flex items-center justify-between px-5 py-3">
+                    <div>
+                      <p className="font-mono font-semibold">{b.billNumber}</p>
+                      <p className="text-slate-500">Inv: {b.supplierInvoiceNumber}</p>
+                    </div>
+                    <div className="text-right font-mono">
+                      <p>{formatCurrency(b.grandTotal, currency)}</p>
+                      <p className="text-[11px] text-slate-500">
+                        Due: {formatCurrency(b.outstandingAmount, currency)}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
 

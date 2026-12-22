@@ -7,7 +7,11 @@ export type PermissionCategoryId =
   | 'suppliers'
   | 'customers'
   | 'warehouses'
-  | 'inventory';
+  | 'inventory'
+  | 'purchasing'
+  | 'sales'
+  | 'fulfilment'
+  | 'returns';
 
 export type PermissionAction = 'view' | 'create' | 'update' | 'delete' | 'manage';
 
@@ -59,7 +63,37 @@ export type PermissionCode =
   | 'inventory.approve_transfer'
   | 'inventory.view_movements'
   | 'inventory.manage_batches'
-  | 'inventory.create_requisition';
+  | 'inventory.create_requisition'
+  | 'purchases.view'
+  | 'purchases.create_requisition'
+  | 'purchases.approve_requisition'
+  | 'purchases.manage_quotations'
+  | 'purchases.create_order'
+  | 'purchases.approve_order'
+  | 'purchases.send_order'
+  | 'purchases.receive_goods'
+  | 'purchases.manage_bills'
+  | 'purchases.record_payments'
+  | 'sales.view'
+  | 'sales.create_quotation'
+  | 'sales.approve_discount'
+  | 'sales.create_order'
+  | 'sales.confirm_order'
+  | 'sales.cancel_order'
+  | 'sales.manage_invoices'
+  | 'sales.record_payments'
+  | 'fulfilment.view'
+  | 'fulfilment.assign_picking'
+  | 'fulfilment.perform_picking'
+  | 'fulfilment.manage_packing'
+  | 'fulfilment.prepare_dispatch'
+  | 'fulfilment.dispatch_orders'
+  | 'returns.view'
+  | 'returns.create'
+  | 'returns.approve'
+  | 'returns.inspect'
+  | 'returns.process'
+  | 'returns.manage_replacements';
 
 export interface PermissionActionDefinition {
   code: PermissionCode;
@@ -127,6 +161,26 @@ export const PERMISSION_CATEGORIES: PermissionCategoryMeta[] = [
     id: 'inventory',
     label: 'Inventory',
     description: 'Stock overview, movements, adjustments, transfers, and batch tracking.',
+  },
+  {
+    id: 'purchasing',
+    label: 'Purchasing & Payables',
+    description: 'Requisitions, supplier quotations, purchase orders, GRNs, and bills.',
+  },
+  {
+    id: 'sales',
+    label: 'Sales & Receivables',
+    description: 'Customer quotations, sales orders, stock reservations, invoices, and collections.',
+  },
+  {
+    id: 'fulfilment',
+    label: 'Order Fulfilment',
+    description: 'Warehouse picking lists, packing records, dispatch preparation, and shipments.',
+  },
+  {
+    id: 'returns',
+    label: 'Returns & Adjustments',
+    description: 'Sales returns, purchase returns, inspections, replacements, and credit/debit notes.',
   },
 ];
 
@@ -512,6 +566,258 @@ export const PERMISSION_MATRIX_ROWS: PermissionResourceRow[] = [
         action: 'manage',
         label: 'Manage Batches & Expiry',
         description: 'Track and manage lot/batch numbers and expiry thresholds.',
+      },
+    },
+  },
+  {
+    id: 'purchasing_requisitions_quotes',
+    category: 'purchasing',
+    name: 'Requisitions & Supplier Quotes',
+    description: 'Internal procurement requests, approvals, and vendor quote comparison.',
+    actions: {
+      view: {
+        code: 'purchases.view',
+        action: 'view',
+        label: 'View Purchasing',
+        description: 'View purchase dashboard, requisitions, orders, GRNs, and bills.',
+      },
+      create: {
+        code: 'purchases.create_requisition',
+        action: 'create',
+        label: 'Create Requisitions',
+        description: 'Raise and submit internal purchase requisitions.',
+      },
+      update: {
+        code: 'purchases.approve_requisition',
+        action: 'update',
+        label: 'Approve Requisitions',
+        description: 'Approve or reject submitted purchase requisitions.',
+      },
+      manage: {
+        code: 'purchases.manage_quotations',
+        action: 'manage',
+        label: 'Manage Supplier Quotations',
+        description: 'Record, compare, accept, and convert supplier quotations.',
+      },
+    },
+  },
+  {
+    id: 'purchasing_orders',
+    category: 'purchasing',
+    name: 'Purchase Orders',
+    description: 'Create, approve, and dispatch wholesale purchase orders to suppliers.',
+    actions: {
+      create: {
+        code: 'purchases.create_order',
+        action: 'create',
+        label: 'Create Purchase Orders',
+        description: 'Draft and edit purchase orders.',
+      },
+      update: {
+        code: 'purchases.approve_order',
+        action: 'update',
+        label: 'Approve Purchase Orders',
+        description: 'Approve, reject, or cancel submitted purchase orders.',
+      },
+      manage: {
+        code: 'purchases.send_order',
+        action: 'manage',
+        label: 'Send & Confirm POs',
+        description: 'Dispatch POs to suppliers and record confirmations.',
+      },
+    },
+  },
+  {
+    id: 'purchasing_receiving_bills',
+    category: 'purchasing',
+    name: 'Goods Receiving & Purchase Bills',
+    description: 'GRN stock posting, supplier billing, and outbound payments.',
+    actions: {
+      create: {
+        code: 'purchases.receive_goods',
+        action: 'create',
+        label: 'Receive Goods (GRN)',
+        description: 'Post GRNs against approved purchase orders.',
+      },
+      update: {
+        code: 'purchases.manage_bills',
+        action: 'update',
+        label: 'Manage Purchase Bills',
+        description: 'Record supplier bills linked to POs and GRNs.',
+      },
+      manage: {
+        code: 'purchases.record_payments',
+        action: 'manage',
+        label: 'Record Supplier Payments',
+        description: 'Post outbound supplier bill settlements.',
+      },
+    },
+  },
+  {
+    id: 'sales_quotations_orders',
+    category: 'sales',
+    name: 'Sales Quotations & Orders',
+    description: 'Customer pricing quotes, discount overrides, and B2B order creation.',
+    actions: {
+      view: {
+        code: 'sales.view',
+        action: 'view',
+        label: 'View Sales',
+        description: 'View sales dashboard, quotations, orders, and invoices.',
+      },
+      create: {
+        code: 'sales.create_quotation',
+        action: 'create',
+        label: 'Create Quotations',
+        description: 'Draft, send, and convert customer quotations.',
+      },
+      update: {
+        code: 'sales.approve_discount',
+        action: 'update',
+        label: 'Approve Discounts & Credit',
+        description: 'Override pricing floors or credit limit warnings.',
+      },
+      manage: {
+        code: 'sales.create_order',
+        action: 'manage',
+        label: 'Create Sales Orders',
+        description: 'Create and modify B2B customer sales orders.',
+      },
+    },
+  },
+  {
+    id: 'sales_confirmation_billing',
+    category: 'sales',
+    name: 'Order Confirmation & Customer Invoices',
+    description: 'Stock reservation triggers, order cancellation, invoicing, and collections.',
+    actions: {
+      create: {
+        code: 'sales.manage_invoices',
+        action: 'create',
+        label: 'Manage Sales Invoices',
+        description: 'Create and issue GST tax invoices from orders or dispatches.',
+      },
+      update: {
+        code: 'sales.confirm_order',
+        action: 'update',
+        label: 'Confirm Orders (Reserve)',
+        description: 'Confirm sales orders and reserve warehouse inventory.',
+      },
+      delete: {
+        code: 'sales.cancel_order',
+        action: 'delete',
+        label: 'Cancel Sales Orders',
+        description: 'Cancel sales orders and release reserved stock.',
+      },
+      manage: {
+        code: 'sales.record_payments',
+        action: 'manage',
+        label: 'Record Customer Payments',
+        description: 'Record inbound invoice collections across payment modes.',
+      },
+    },
+  },
+  {
+    id: 'fulfilment_warehouse',
+    category: 'fulfilment',
+    name: 'Warehouse Picking & Packing',
+    description: 'Assign picking lists, pick bin stock, and pack verified cartons.',
+    actions: {
+      view: {
+        code: 'fulfilment.view',
+        action: 'view',
+        label: 'View Fulfilment',
+        description: 'View fulfilment queues, picking lists, packing, and shipments.',
+      },
+      create: {
+        code: 'fulfilment.assign_picking',
+        action: 'create',
+        label: 'Create & Assign Picking',
+        description: 'Generate picking lists from orders and assign staff.',
+      },
+      update: {
+        code: 'fulfilment.perform_picking',
+        action: 'update',
+        label: 'Perform Picking',
+        description: 'Pick quantities from bins and report unavailable items.',
+      },
+      manage: {
+        code: 'fulfilment.manage_packing',
+        action: 'manage',
+        label: 'Manage Packing',
+        description: 'Assemble packages, record weights, and complete packing.',
+      },
+    },
+  },
+  {
+    id: 'fulfilment_dispatch',
+    category: 'fulfilment',
+    name: 'Dispatch & Shipments',
+    description: 'Vehicle staging, delivery challans, stock dispatch posting, and POD.',
+    actions: {
+      update: {
+        code: 'fulfilment.prepare_dispatch',
+        action: 'update',
+        label: 'Prepare Dispatch',
+        description: 'Stage dispatches, link invoices, and assign transport.',
+      },
+      manage: {
+        code: 'fulfilment.dispatch_orders',
+        action: 'manage',
+        label: 'Dispatch & Deliver',
+        description: 'Confirm dispatch stock consumption and delivery completion.',
+      },
+    },
+  },
+  {
+    id: 'returns_requests',
+    category: 'returns',
+    name: 'Sales & Purchase Returns',
+    description: 'Initiate, approve, and issue replacement orders for returns.',
+    actions: {
+      view: {
+        code: 'returns.view',
+        action: 'view',
+        label: 'View Returns & Notes',
+        description: 'View sales returns, purchase returns, inspections, and notes.',
+      },
+      create: {
+        code: 'returns.create',
+        action: 'create',
+        label: 'Create Return Requests',
+        description: 'Raise sales return and supplier purchase return requests.',
+      },
+      update: {
+        code: 'returns.approve',
+        action: 'update',
+        label: 'Approve / Reject Returns',
+        description: 'Approve or reject submitted sales and purchase returns.',
+      },
+      manage: {
+        code: 'returns.manage_replacements',
+        action: 'manage',
+        label: 'Manage Replacements',
+        description: 'Create and track replacement orders for approved sales returns.',
+      },
+    },
+  },
+  {
+    id: 'returns_inspection_posting',
+    category: 'returns',
+    name: 'Return Inspection & Stock Posting',
+    description: 'QC inspection, disposition selection, inventory updates, and credit/debit notes.',
+    actions: {
+      update: {
+        code: 'returns.inspect',
+        action: 'update',
+        label: 'Inspect Returned Goods',
+        description: 'Record physical condition and disposition during warehouse QC.',
+      },
+      manage: {
+        code: 'returns.process',
+        action: 'manage',
+        label: 'Process Returns & Notes',
+        description: 'Post return stock changes and generate credit/debit notes.',
       },
     },
   },

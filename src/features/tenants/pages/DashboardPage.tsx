@@ -8,8 +8,13 @@ import {
   Mail,
   MapPin,
   Package,
+  PackageCheck,
+  Receipt,
+  RotateCcw,
   Settings,
   ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
   Store,
   Truck,
   Users,
@@ -72,6 +77,41 @@ export const DashboardPage: React.FC = () => {
           path: '/app/customers',
           icon: Store,
           allowed: can('customers.view'),
+        },
+        {
+          title: 'Purchase Management',
+          description: 'Requisitions, vendor quotations, POs, GRN receiving, and bills.',
+          path: '/app/purchasing',
+          icon: ShoppingBag,
+          allowed: can('purchases.view'),
+        },
+        {
+          title: 'Sales & Billing',
+          description: 'Customer quotations, sales orders, stock reservation, and tax invoices.',
+          path: '/app/sales',
+          icon: ShoppingCart,
+          allowed: can('sales.view'),
+        },
+        {
+          title: 'Order Fulfilment',
+          description: 'Picking lists, package boxing, delivery challans, and shipments.',
+          path: '/app/fulfilment',
+          icon: PackageCheck,
+          allowed: can('fulfilment.view'),
+        },
+        {
+          title: 'Returns & Notes',
+          description: 'Sales/purchase returns, QC inspections, replacements, and notes.',
+          path: '/app/returns/sales',
+          icon: RotateCcw,
+          allowed: can('returns.view'),
+        },
+        {
+          title: 'Sales Invoices',
+          description: 'Issue GST tax invoices and post inbound customer payments.',
+          path: '/app/sales/invoices',
+          icon: Receipt,
+          allowed: can('sales.manage_invoices') || can('sales.record_payments'),
         },
       ].filter((item) => item.allowed),
     [can],
@@ -215,7 +255,7 @@ export const DashboardPage: React.FC = () => {
               <CardHeader>
                 <CardTitle>Business Operations Modules</CardTitle>
                 <CardDescription>
-                  Phase 2 catalogue, partner, warehouse, and inventory operations enabled for your role.
+                  Catalogue, inventory, purchasing, sales, fulfilment, and returns modules enabled for your role.
                 </CardDescription>
               </CardHeader>
               <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">

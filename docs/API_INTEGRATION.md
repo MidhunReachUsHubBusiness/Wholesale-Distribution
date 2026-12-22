@@ -278,3 +278,102 @@ All Phase 2 business operation endpoints are strictly tenant-scoped under `/api/
 2. `SELECT FOR UPDATE` transactional locking on stock adjustments and transfer completion (`status = 'completed'`) to prevent negative stock or double-completion race conditions.
 3. Append-only `StockMovement` model prohibiting `UPDATE` / `DELETE` API mutations.
 4. `totalQuantity` computed dynamically (`availableQuantity + reservedQuantity + damagedQuantity`) via model property or serializer annotation rather than an independently editable DB column.
+
+
+---
+
+## 14. Purchase Management Endpoints (`purchasingService`)
+
+All procurement transactions are scoped by `tenant_id` and preserve strict separation between financial commitment (PO), physical stock admission (GRN), and accounts payable (Purchase Bill).
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/purchasing/dashboard/` | `purchases.view` | Query: `supplierId`, `dateFrom`, `dateTo` | `PurchaseDashboardMetrics` |
+| `GET` | `/tenants/{tenant_id}/purchasing/requisitions/` | `purchases.view` | Query: `search`, `status`, `priority`, `page`, `pageSize` | `PaginatedResponse<PurchaseRequisitionRecord>` |
+| `POST` | `/tenants/{tenant_id}/purchasing/requisitions/` | `purchases.create_requisition` | `CreateRequisitionPayload` | `PurchaseRequisitionRecord` |
+| `POST` | `/tenants/{tenant_id}/purchasing/requisitions/{req_id}/{action}/` | `purchases.create_requisition` / `approve_requisition` / `create_order` | `action` in `submit \| approve \| reject \| cancel \| comments \| convert-to-po` | Updated `PurchaseRequisitionRecord` or `{ requisition, purchaseOrder }` |
+| `GET` | `/tenants/{tenant_id}/purchasing/quotations/` | `purchases.view` | Query: `search`, `status` | `SupplierQuotation[]` |
+| `POST` | `/tenants/{tenant_id}/purchasing/quotations/` | `purchases.manage_quotations` | `CreateSupplierQuotationPayload` | `SupplierQuotation` |
+| `POST` | `/tenants/{tenant_id}/purchasing/quotations/{sq_id}/{action}/` | `purchases.manage_quotations` / `create_order` | `action` in `accept \| reject \| convert-to-po` | `SupplierQuotation` or `{ quotation, purchaseOrder }` |
+| `GET` | `/tenants/{tenant_id}/purchasing/orders/` | `purchases.view` | Query: `search`, `supplierId`, `warehouseId`, `status`, `dateFrom`, `dateTo`, `page`, `pageSize` | `PaginatedResponse<PurchaseOrder>` |
+| `POST` | `/tenants/{tenant_id}/purchasing/orders/` | `purchases.create_order` | `CreatePurchaseOrderPayload` | `PurchaseOrder` |
+| `GET` | `/tenants/{tenant_id}/purchasing/orders/{po_id}/` | `purchases.view` | `—` | `{ order: PurchaseOrder, grns: GoodsReceiptNote[], bills: PurchaseBill[] }` |
+| `PATCH` | `/tenants/{tenant_id}/purchasing/orders/{po_id}/` | `purchases.create_order` | `CreatePurchaseOrderPayload` (blocked if received/closed/cancelled) | `PurchaseOrder` |
+| `POST` | `/tenants/{tenant_id}/purchasing/orders/{po_id}/{action}/` | Role-mapped `purchases.*` | `action` in `submit \| approve \| reject \| send \| confirm \| update-delivery-date \| cancel` | `PurchaseOrder` |
+| `GET` | `/tenants/{tenant_id}/purchasing/grns/` | `purchases.view` | Query: `purchaseOrderId`, `search` | `GoodsReceiptNote[]` |
+| `POST` | `/tenants/{tenant_id}/purchasing/grns/` | `purchases.receive_goods` | `CreateGrnPayload` (includes optional `idempotencyKey`) | `GoodsReceiptNote` |
+
+### Server-Side Integrity Rules Expected in Django (Purchasing & GRN)
+1. **Atomic GRN Posting**: Posting a GRN executes inside a single `transaction.atomic()` block that acquires `SELECT FOR UPDATE` on `InventoryStock` and `PurchaseOrderItem` rows, prevents over-receipt (`previouslyReceived + accepted <= ordered`), ensures idempotency (`stockPosted = True` / idempotency token), increments `availableQuantity` by `acceptedQuantity` only, emits `StockMovement` (`Stock In`), and optionally records `InventoryBatch`.
+2. **Purchase Orders Never Inflate Stock**: Creating, approving, or sending a PO never mutates inventory balances.
+
+---
+
+## 15. Sales Management & Reservation Endpoints (`salesService`)
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/sales/dashboard/` | `sales.view` | Query: `dateFrom`, `dateTo` | `SalesDashboardMetrics` |
+| `GET` | `/tenants/{tenant_id}/sales/quotations/` | `sales.view` | Query: `search`, `status` | `SalesQuotation[]` |
+| `POST` | `/tenants/{tenant_id}/sales/quotations/` | `sales.create_quotation` | `CreateSalesQuotationPayload` | `SalesQuotation` |
+| `POST` | `/tenants/{tenant_id}/sales/quotations/{quo_id}/{action}/` | `sales.create_quotation` / `create_order` | `action` in `send \| accept \| reject \| duplicate \| convert-to-order` | `SalesQuotation` or `{ quotation, order }` |
+| `GET` | `/tenants/{tenant_id}/sales/orders/` | `sales.view` | Query: `search`, `customerId`, `warehouseId`, `status`, `paymentStatus`, `dateFrom`, `dateTo`, `page`, `pageSize` | `PaginatedResponse<SalesOrder>` |
+| `POST` | `/tenants/{tenant_id}/sales/orders/` | `sales.create_order` | `CreateSalesOrderPayload` | `SalesOrder` |
+| `GET` | `/tenants/{tenant_id}/sales/orders/{order_id}/` | `sales.view` | `—` | `{ order, customer, invoices, dispatches, pickingLists, packingRecords, payments }` |
+| `POST` | `/tenants/{tenant_id}/sales/orders/{order_id}/{action}/` | `confirm_order` / `cancel_order` / `approve_discount` | `action` in `confirm \| cancel \| approve-credit` | `SalesOrder` |
+
+### Server-Side Integrity Rules Expected in Django (Sales & Stock Reservation)
+1. **Reservation Mechanics**: Confirming a Sales Order transitions `availableQuantity -= reserved` and `reservedQuantity += reserved` without changing physical stock (`available + reserved + damaged`). Duplicate confirmation/reservation is rejected (`409 Conflict`).
+2. **Minimum Selling Price & Credit Limit**: Net unit price violations (`netPrice < product.minSellingPrice`) and credit limit breaches require `sales.approve_discount`.
+3. **Pre-Dispatch Cancellation**: Cancelling an order with zero dispatches releases un-dispatched `reservedQuantity` back to `availableQuantity`.
+
+---
+
+## 16. Order Fulfilment Endpoints (`fulfilmentService`)
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/fulfilment/dashboard/` | `fulfilment.view` | `—` | `FulfilmentDashboardMetrics` |
+| `GET` | `/tenants/{tenant_id}/fulfilment/picking/` | `fulfilment.view` | Query: `status` | `PickingList[]` |
+| `POST` | `/tenants/{tenant_id}/fulfilment/picking/` | `fulfilment.assign_picking` | `{ salesOrderId, assignedEmployeeId?, notes? }` | `PickingList` |
+| `POST` | `/tenants/{tenant_id}/fulfilment/picking/{pick_id}/{action}/` | `assign_picking` / `perform_picking` | `action` in `assign \| update-item \| complete` | `PickingList` |
+| `GET` | `/tenants/{tenant_id}/fulfilment/packing/` | `fulfilment.view` | `—` | `PackingRecord[]` |
+| `POST` | `/tenants/{tenant_id}/fulfilment/packing/` | `fulfilment.manage_packing` | `{ pickingListId, packingDate, notes?, packages[] }` | `PackingRecord` |
+| `GET` | `/tenants/{tenant_id}/fulfilment/dispatches/` | `fulfilment.view` | Query: `status` | `DispatchRecord[]` |
+| `POST` | `/tenants/{tenant_id}/fulfilment/dispatches/` | `fulfilment.prepare_dispatch` | `{ salesOrderId, packingRecordId?, deliveryEmployeeId?, transporterName?, vehicleNumber?, trackingReference?, dispatchDate, deliveryNotes?, items[] }` | `DispatchRecord` |
+| `POST` | `/tenants/{tenant_id}/fulfilment/dispatches/{dsp_id}/{action}/` | `fulfilment.dispatch_orders` | `action` in `dispatch \| deliver` | `DispatchRecord` |
+
+### Server-Side Dispatch Posting Invariants
+- Picking quantities cannot exceed required quantities; packing quantities cannot exceed picked quantities; dispatch quantities cannot exceed packed un-dispatched quantities or reserved quantities.
+- `POST .../dispatches/{id}/dispatch/` decrements `reservedQuantity` and emits append-only `Stock Out` movements **once only** (`stockDeducted` atomic guard).
+
+---
+
+## 17. Billing, GST Invoicing & Payments Endpoints (`billingService`)
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/billing/invoices/` | `sales.view` | Query: `search`, `status`, `customerId`, `page`, `pageSize` | `PaginatedResponse<SalesInvoice>` |
+| `POST` | `/tenants/{tenant_id}/billing/invoices/` | `sales.manage_invoices` | `CreateSalesInvoicePayload` (prevents duplicate invoicing beyond `quantity - invoicedQuantity`) | `SalesInvoice` |
+| `GET` | `/tenants/{tenant_id}/billing/invoices/{inv_id}/` | `sales.view` | `—` | `{ invoice, payments, creditNotes }` |
+| `POST` | `/tenants/{tenant_id}/billing/invoices/{inv_id}/{action}/` | `manage_invoices` / `record_payments` | `action` in `issue \| cancel \| payments` (`RecordPaymentPayload` when `payments`) | `SalesInvoice` or `{ invoice, payment }` |
+| `GET` | `/tenants/{tenant_id}/purchasing/bills/` | `purchases.view` | Query: `search`, `status` | `PurchaseBill[]` |
+| `POST` | `/tenants/{tenant_id}/purchasing/bills/` | `purchases.manage_bills` | `CreatePurchaseBillPayload` (never modifies inventory) | `PurchaseBill` |
+| `POST` | `/tenants/{tenant_id}/purchasing/bills/{bill_id}/payments/` | `purchases.record_payments` | `RecordPaymentPayload` | `{ bill, payment }` |
+| `GET` | `/tenants/{tenant_id}/billing/payments/` | `sales.view` | Query: `direction`, `documentId` | `PaymentRecord[]` |
+| `GET` | `/tenants/{tenant_id}/billing/credit-notes/` | `returns.view` | `—` | `CreditNote[]` |
+| `GET` | `/tenants/{tenant_id}/billing/debit-notes/` | `returns.view` | `—` | `DebitNote[]` |
+
+---
+
+## 18. Returns & Replacements Endpoints (`returnsService`)
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/returns/sales/` | `returns.view` | Query: `status`, `search` | `SalesReturn[]` |
+| `POST` | `/tenants/{tenant_id}/returns/sales/` | `returns.create` | `CreateSalesReturnPayload` (validates `<= dispatched - previouslyReturned`) | `SalesReturn` |
+| `POST` | `/tenants/{tenant_id}/returns/sales/{sr_id}/{action}/` | Role-mapped `returns.*` | `action` in `submit \| approve \| reject \| inspect-process \| create-replacement` | `SalesReturn` / `{ salesReturn, creditNote, replacement, salesOrder }` |
+| `GET` | `/tenants/{tenant_id}/returns/purchases/` | `returns.view` | Query: `status` | `PurchaseReturn[]` |
+| `POST` | `/tenants/{tenant_id}/returns/purchases/` | `returns.create` | `CreatePurchaseReturnPayload` (validates `<= received - previouslyReturned`) | `PurchaseReturn` |
+| `POST` | `/tenants/{tenant_id}/returns/purchases/{prn_id}/{action}/` | `returns.approve` / `returns.process` | `action` in `approve \| dispatch \| complete \| cancel` | `PurchaseReturn` / `{ purchaseReturn, debitNote }` |
+| `GET` | `/tenants/{tenant_id}/returns/replacements/` | `returns.view` | `—` | `ReplacementOrder[]` |

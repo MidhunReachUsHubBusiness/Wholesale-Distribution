@@ -213,6 +213,133 @@ const BatchExpiryPage = React.lazy(() =>
   })),
 );
 
+const PurchaseDashboardPage = React.lazy(() =>
+  import('@/features/purchasing/pages/PurchaseDashboardPage').then((m) => ({
+    default: m.PurchaseDashboardPage,
+  })),
+);
+const PurchaseRequisitionsPage = React.lazy(() =>
+  import('@/features/purchasing/pages/PurchaseRequisitionsPage').then((m) => ({
+    default: m.PurchaseRequisitionsPage,
+  })),
+);
+const SupplierQuotationsPage = React.lazy(() =>
+  import('@/features/purchasing/pages/SupplierQuotationsPage').then((m) => ({
+    default: m.SupplierQuotationsPage,
+  })),
+);
+const PurchaseOrdersPage = React.lazy(() =>
+  import('@/features/purchasing/pages/PurchaseOrdersPage').then((m) => ({
+    default: m.PurchaseOrdersPage,
+  })),
+);
+const PurchaseOrderFormPage = React.lazy(() =>
+  import('@/features/purchasing/pages/PurchaseOrderFormPage').then((m) => ({
+    default: m.PurchaseOrderFormPage,
+  })),
+);
+const PurchaseOrderDetailPage = React.lazy(() =>
+  import('@/features/purchasing/pages/PurchaseOrderDetailPage').then((m) => ({
+    default: m.PurchaseOrderDetailPage,
+  })),
+);
+const GoodsReceivingPage = React.lazy(() =>
+  import('@/features/purchasing/pages/GoodsReceivingPage').then((m) => ({
+    default: m.GoodsReceivingPage,
+  })),
+);
+const PurchaseBillsPage = React.lazy(() =>
+  import('@/features/billing/pages/PurchaseBillsPage').then((m) => ({
+    default: m.PurchaseBillsPage,
+  })),
+);
+
+const SalesDashboardPage = React.lazy(() =>
+  import('@/features/sales/pages/SalesDashboardPage').then((m) => ({
+    default: m.SalesDashboardPage,
+  })),
+);
+const SalesQuotationsPage = React.lazy(() =>
+  import('@/features/sales/pages/SalesQuotationsPage').then((m) => ({
+    default: m.SalesQuotationsPage,
+  })),
+);
+const SalesOrdersPage = React.lazy(() =>
+  import('@/features/sales/pages/SalesOrdersPage').then((m) => ({
+    default: m.SalesOrdersPage,
+  })),
+);
+const SalesOrderFormPage = React.lazy(() =>
+  import('@/features/sales/pages/SalesOrderFormPage').then((m) => ({
+    default: m.SalesOrderFormPage,
+  })),
+);
+const SalesOrderDetailPage = React.lazy(() =>
+  import('@/features/sales/pages/SalesOrderDetailPage').then((m) => ({
+    default: m.SalesOrderDetailPage,
+  })),
+);
+const SalesInvoicesPage = React.lazy(() =>
+  import('@/features/billing/pages/SalesInvoicesPage').then((m) => ({
+    default: m.SalesInvoicesPage,
+  })),
+);
+
+const FulfilmentDashboardPage = React.lazy(() =>
+  import('@/features/fulfilment/pages/FulfilmentDashboardPage').then((m) => ({
+    default: m.FulfilmentDashboardPage,
+  })),
+);
+const PickingListsPage = React.lazy(() =>
+  import('@/features/fulfilment/pages/PickingListsPage').then((m) => ({
+    default: m.PickingListsPage,
+  })),
+);
+const PackingPage = React.lazy(() =>
+  import('@/features/fulfilment/pages/PackingPage').then((m) => ({ default: m.PackingPage })),
+);
+const DispatchPreparationPage = React.lazy(() =>
+  import('@/features/fulfilment/pages/DispatchPreparationPage').then((m) => ({
+    default: m.DispatchPreparationPage,
+  })),
+);
+const ShipmentsPage = React.lazy(() =>
+  import('@/features/fulfilment/pages/ShipmentsPage').then((m) => ({
+    default: m.ShipmentsPage,
+  })),
+);
+
+const SalesReturnsPage = React.lazy(() =>
+  import('@/features/returns/pages/SalesReturnsPage').then((m) => ({
+    default: m.SalesReturnsPage,
+  })),
+);
+const PurchaseReturnsPage = React.lazy(() =>
+  import('@/features/returns/pages/PurchaseReturnsPage').then((m) => ({
+    default: m.PurchaseReturnsPage,
+  })),
+);
+const ReturnInspectionsPage = React.lazy(() =>
+  import('@/features/returns/pages/ReturnInspectionsPage').then((m) => ({
+    default: m.ReturnInspectionsPage,
+  })),
+);
+const ReplacementsPage = React.lazy(() =>
+  import('@/features/returns/pages/ReplacementsPage').then((m) => ({
+    default: m.ReplacementsPage,
+  })),
+);
+const CreditNotesPage = React.lazy(() =>
+  import('@/features/billing/pages/CreditNotesPage').then((m) => ({
+    default: m.CreditNotesPage,
+  })),
+);
+const DebitNotesPage = React.lazy(() =>
+  import('@/features/billing/pages/DebitNotesPage').then((m) => ({
+    default: m.DebitNotesPage,
+  })),
+);
+
 const PlatformDashboardPage = React.lazy(() =>
   import('@/features/super-admin/pages/PlatformDashboardPage').then((m) => ({
     default: m.PlatformDashboardPage,
@@ -532,6 +659,224 @@ export const AppRouter: React.FC = () => {
                   element={
                     <PermissionGuard anyOf={['inventory.manage_batches', 'inventory.view']}>
                       <BatchExpiryPage />
+                    </PermissionGuard>
+                  }
+                />
+
+                {/* Phase 3: Purchasing Management */}
+                <Route
+                  path="purchasing"
+                  element={
+                    <PermissionGuard anyOf={['purchases.view']}>
+                      <PurchaseDashboardPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="purchasing/requisitions"
+                  element={
+                    <PermissionGuard anyOf={['purchases.view', 'purchases.create_requisition']}>
+                      <PurchaseRequisitionsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="purchasing/quotations"
+                  element={
+                    <PermissionGuard anyOf={['purchases.view', 'purchases.manage_quotations']}>
+                      <SupplierQuotationsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="purchasing/orders"
+                  element={
+                    <PermissionGuard anyOf={['purchases.view', 'purchases.create_order']}>
+                      <PurchaseOrdersPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="purchasing/orders/new"
+                  element={
+                    <PermissionGuard anyOf={['purchases.create_order']}>
+                      <PurchaseOrderFormPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="purchasing/orders/:orderId"
+                  element={
+                    <PermissionGuard anyOf={['purchases.view']}>
+                      <PurchaseOrderDetailPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="purchasing/orders/:orderId/edit"
+                  element={
+                    <PermissionGuard anyOf={['purchases.create_order']}>
+                      <PurchaseOrderFormPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="purchasing/grn"
+                  element={
+                    <PermissionGuard anyOf={['purchases.view', 'purchases.receive_goods']}>
+                      <GoodsReceivingPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="purchasing/bills"
+                  element={
+                    <PermissionGuard anyOf={['purchases.view', 'purchases.manage_bills']}>
+                      <PurchaseBillsPage />
+                    </PermissionGuard>
+                  }
+                />
+
+                {/* Phase 3: Sales & Billing */}
+                <Route
+                  path="sales"
+                  element={
+                    <PermissionGuard anyOf={['sales.view']}>
+                      <SalesDashboardPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="sales/quotations"
+                  element={
+                    <PermissionGuard anyOf={['sales.view', 'sales.create_quotation']}>
+                      <SalesQuotationsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="sales/orders"
+                  element={
+                    <PermissionGuard anyOf={['sales.view', 'sales.create_order']}>
+                      <SalesOrdersPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="sales/orders/new"
+                  element={
+                    <PermissionGuard anyOf={['sales.create_order']}>
+                      <SalesOrderFormPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="sales/orders/:orderId"
+                  element={
+                    <PermissionGuard anyOf={['sales.view']}>
+                      <SalesOrderDetailPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="sales/invoices"
+                  element={
+                    <PermissionGuard anyOf={['sales.view', 'sales.manage_invoices', 'sales.record_payments']}>
+                      <SalesInvoicesPage />
+                    </PermissionGuard>
+                  }
+                />
+
+                {/* Phase 3: Order Fulfilment */}
+                <Route
+                  path="fulfilment"
+                  element={
+                    <PermissionGuard anyOf={['fulfilment.view']}>
+                      <FulfilmentDashboardPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="fulfilment/picking"
+                  element={
+                    <PermissionGuard
+                      anyOf={['fulfilment.view', 'fulfilment.assign_picking', 'fulfilment.perform_picking']}
+                    >
+                      <PickingListsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="fulfilment/packing"
+                  element={
+                    <PermissionGuard anyOf={['fulfilment.view', 'fulfilment.manage_packing']}>
+                      <PackingPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="fulfilment/dispatch"
+                  element={
+                    <PermissionGuard anyOf={['fulfilment.view', 'fulfilment.prepare_dispatch']}>
+                      <DispatchPreparationPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="fulfilment/shipments"
+                  element={
+                    <PermissionGuard anyOf={['fulfilment.view', 'fulfilment.dispatch_orders']}>
+                      <ShipmentsPage />
+                    </PermissionGuard>
+                  }
+                />
+
+                {/* Phase 3: Returns & Adjustments */}
+                <Route
+                  path="returns/sales"
+                  element={
+                    <PermissionGuard anyOf={['returns.view', 'returns.create']}>
+                      <SalesReturnsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="returns/purchases"
+                  element={
+                    <PermissionGuard anyOf={['returns.view', 'returns.create']}>
+                      <PurchaseReturnsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="returns/inspections"
+                  element={
+                    <PermissionGuard anyOf={['returns.view', 'returns.inspect', 'returns.process']}>
+                      <ReturnInspectionsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="returns/replacements"
+                  element={
+                    <PermissionGuard anyOf={['returns.view', 'returns.manage_replacements']}>
+                      <ReplacementsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="returns/credit-notes"
+                  element={
+                    <PermissionGuard anyOf={['returns.view', 'returns.process']}>
+                      <CreditNotesPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="returns/debit-notes"
+                  element={
+                    <PermissionGuard anyOf={['returns.view', 'returns.process']}>
+                      <DebitNotesPage />
                     </PermissionGuard>
                   }
                 />

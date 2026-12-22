@@ -144,6 +144,88 @@ export const API_ENDPOINTS = {
     requisitions: (tenantId: string) => `/tenants/${tenantId}/inventory/requisitions/`,
     batches: (tenantId: string) => `/tenants/${tenantId}/inventory/batches/`,
   },
+  purchasing: {
+    dashboard: (tenantId: string) => `/tenants/${tenantId}/purchasing/dashboard/`,
+    requisitions: (tenantId: string) => `/tenants/${tenantId}/purchasing/requisitions/`,
+    requisitionDetail: (tenantId: string, requisitionId: string) =>
+      `/tenants/${tenantId}/purchasing/requisitions/${requisitionId}/`,
+    requisitionAction: (tenantId: string, requisitionId: string, action: string) =>
+      `/tenants/${tenantId}/purchasing/requisitions/${requisitionId}/${action}/`,
+    quotations: (tenantId: string) => `/tenants/${tenantId}/purchasing/quotations/`,
+    quotationDetail: (tenantId: string, quotationId: string) =>
+      `/tenants/${tenantId}/purchasing/quotations/${quotationId}/`,
+    quotationAction: (tenantId: string, quotationId: string, action: string) =>
+      `/tenants/${tenantId}/purchasing/quotations/${quotationId}/${action}/`,
+    orders: (tenantId: string) => `/tenants/${tenantId}/purchasing/orders/`,
+    orderDetail: (tenantId: string, orderId: string) =>
+      `/tenants/${tenantId}/purchasing/orders/${orderId}/`,
+    orderAction: (tenantId: string, orderId: string, action: string) =>
+      `/tenants/${tenantId}/purchasing/orders/${orderId}/${action}/`,
+    grns: (tenantId: string) => `/tenants/${tenantId}/purchasing/grns/`,
+    grnDetail: (tenantId: string, grnId: string) =>
+      `/tenants/${tenantId}/purchasing/grns/${grnId}/`,
+    bills: (tenantId: string) => `/tenants/${tenantId}/purchasing/bills/`,
+    billDetail: (tenantId: string, billId: string) =>
+      `/tenants/${tenantId}/purchasing/bills/${billId}/`,
+    billPayments: (tenantId: string, billId: string) =>
+      `/tenants/${tenantId}/purchasing/bills/${billId}/payments/`,
+  },
+  sales: {
+    dashboard: (tenantId: string) => `/tenants/${tenantId}/sales/dashboard/`,
+    quotations: (tenantId: string) => `/tenants/${tenantId}/sales/quotations/`,
+    quotationDetail: (tenantId: string, quotationId: string) =>
+      `/tenants/${tenantId}/sales/quotations/${quotationId}/`,
+    quotationAction: (tenantId: string, quotationId: string, action: string) =>
+      `/tenants/${tenantId}/sales/quotations/${quotationId}/${action}/`,
+    orders: (tenantId: string) => `/tenants/${tenantId}/sales/orders/`,
+    orderDetail: (tenantId: string, orderId: string) =>
+      `/tenants/${tenantId}/sales/orders/${orderId}/`,
+    orderAction: (tenantId: string, orderId: string, action: string) =>
+      `/tenants/${tenantId}/sales/orders/${orderId}/${action}/`,
+  },
+  fulfilment: {
+    dashboard: (tenantId: string) => `/tenants/${tenantId}/fulfilment/dashboard/`,
+    pickingLists: (tenantId: string) => `/tenants/${tenantId}/fulfilment/picking/`,
+    pickingDetail: (tenantId: string, pickingId: string) =>
+      `/tenants/${tenantId}/fulfilment/picking/${pickingId}/`,
+    pickingAction: (tenantId: string, pickingId: string, action: string) =>
+      `/tenants/${tenantId}/fulfilment/picking/${pickingId}/${action}/`,
+    packingRecords: (tenantId: string) => `/tenants/${tenantId}/fulfilment/packing/`,
+    packingDetail: (tenantId: string, packingId: string) =>
+      `/tenants/${tenantId}/fulfilment/packing/${packingId}/`,
+    packingAction: (tenantId: string, packingId: string, action: string) =>
+      `/tenants/${tenantId}/fulfilment/packing/${packingId}/${action}/`,
+    dispatches: (tenantId: string) => `/tenants/${tenantId}/fulfilment/dispatches/`,
+    dispatchDetail: (tenantId: string, dispatchId: string) =>
+      `/tenants/${tenantId}/fulfilment/dispatches/${dispatchId}/`,
+    dispatchAction: (tenantId: string, dispatchId: string, action: string) =>
+      `/tenants/${tenantId}/fulfilment/dispatches/${dispatchId}/${action}/`,
+  },
+  billing: {
+    invoices: (tenantId: string) => `/tenants/${tenantId}/billing/invoices/`,
+    invoiceDetail: (tenantId: string, invoiceId: string) =>
+      `/tenants/${tenantId}/billing/invoices/${invoiceId}/`,
+    invoiceAction: (tenantId: string, invoiceId: string, action: string) =>
+      `/tenants/${tenantId}/billing/invoices/${invoiceId}/${action}/`,
+    payments: (tenantId: string) => `/tenants/${tenantId}/billing/payments/`,
+    creditNotes: (tenantId: string) => `/tenants/${tenantId}/billing/credit-notes/`,
+    debitNotes: (tenantId: string) => `/tenants/${tenantId}/billing/debit-notes/`,
+  },
+  returns: {
+    salesReturns: (tenantId: string) => `/tenants/${tenantId}/returns/sales/`,
+    salesReturnDetail: (tenantId: string, returnId: string) =>
+      `/tenants/${tenantId}/returns/sales/${returnId}/`,
+    salesReturnAction: (tenantId: string, returnId: string, action: string) =>
+      `/tenants/${tenantId}/returns/sales/${returnId}/${action}/`,
+    purchaseReturns: (tenantId: string) => `/tenants/${tenantId}/returns/purchases/`,
+    purchaseReturnDetail: (tenantId: string, returnId: string) =>
+      `/tenants/${tenantId}/returns/purchases/${returnId}/`,
+    purchaseReturnAction: (tenantId: string, returnId: string, action: string) =>
+      `/tenants/${tenantId}/returns/purchases/${returnId}/${action}/`,
+    replacements: (tenantId: string) => `/tenants/${tenantId}/returns/replacements/`,
+    replacementAction: (tenantId: string, replacementId: string, action: string) =>
+      `/tenants/${tenantId}/returns/replacements/${replacementId}/${action}/`,
+  },
   superAdmin: {
     metrics: '/platform/metrics/',
     businesses: '/platform/businesses/',

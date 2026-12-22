@@ -43,6 +43,7 @@ import {
   setMockActiveUserId,
 } from './mockDb';
 import { handlePhase2MockRoute } from './phase2Handlers';
+import { handlePhase3MockRoute } from './phase3Handlers';
 import { buildDefaultUnitsForTenant } from './phase2Seed';
 
 function delay(ms = 180): Promise<void> {
@@ -1295,6 +1296,21 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
   });
   if (phase2Result.matched) {
     return phase2Result.data;
+  }
+
+  const phase3Result = handlePhase3MockRoute({
+    config,
+    path,
+    method,
+    query,
+    params,
+    parseBody,
+    makeError: makeAxiosError,
+    requireAuthUser,
+    requireTenantMembership,
+  });
+  if (phase3Result.matched) {
+    return phase3Result.data;
   }
 
   throw makeAxiosError(config, 404, 'MOCK_ENDPOINT_NOT_FOUND', `Unhandled mock route: ${method} ${path}`);

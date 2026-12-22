@@ -98,6 +98,21 @@ export const WorkspaceLayout: React.FC = () => {
     } else if (location.pathname.startsWith('/app/warehouses/')) {
       items.push({ label: 'Warehouses', href: '/app/warehouses' });
       items.push({ label: location.pathname.endsWith('/edit') ? 'Edit Warehouse' : 'Warehouse Details' });
+    } else if (location.pathname.startsWith('/app/purchasing/orders/')) {
+      items.push({ label: 'Purchase Orders', href: '/app/purchasing/orders' });
+      items.push({ label: location.pathname.endsWith('/edit') ? 'Edit Purchase Order' : 'Order Details' });
+    } else if (location.pathname.startsWith('/app/sales/orders/')) {
+      items.push({ label: 'Sales Orders', href: '/app/sales/orders' });
+      items.push({ label: location.pathname.endsWith('/edit') ? 'Edit Sales Order' : 'Order Details' });
+    } else if (location.pathname.startsWith('/app/sales/invoices/')) {
+      items.push({ label: 'Sales Invoices', href: '/app/sales/invoices' });
+      items.push({ label: 'Invoice Details' });
+    } else if (location.pathname.startsWith('/app/returns/sales/')) {
+      items.push({ label: 'Sales Returns', href: '/app/returns/sales' });
+      items.push({ label: 'Return Details' });
+    } else if (location.pathname.startsWith('/app/returns/purchases/')) {
+      items.push({ label: 'Purchase Returns', href: '/app/returns/purchases' });
+      items.push({ label: 'Return Details' });
     }
 
     return items;

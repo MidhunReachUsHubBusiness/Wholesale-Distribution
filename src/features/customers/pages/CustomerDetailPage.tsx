@@ -20,6 +20,8 @@ import { customerService } from '@/features/customers/services/customerService';
 import { fetchCustomerGroups } from '@/features/customers/slice/customerSlice';
 import type { Customer, CustomerProductDiscount } from '@/features/customers/types/customer';
 import { usePermission } from '@/features/permissions/hooks/usePermission';
+import { salesService } from '@/features/sales/services/salesService';
+import type { SalesOrder } from '@/features/sales/types/sales';
 import { useTenant } from '@/features/tenants/hooks/useTenant';
 import type { ApiError } from '@/types/api';
 import { formatCurrency, formatDateTime } from '@/utils/format';
@@ -35,6 +37,7 @@ export const CustomerDetailPage: React.FC = () => {
 
   const [tab, setTab] = React.useState('overview');
   const [customer, setCustomer] = React.useState<Customer | null>(null);
+  const [customerOrders, setCustomerOrders] = React.useState<SalesOrder[]>([]);
   const [loading, setLoading] = React.useState(true);
 
   const [groupModalOpen, setGroupModalOpen] = React.useState(false);
@@ -47,8 +50,17 @@ export const CustomerDetailPage: React.FC = () => {
     if (!activeTenantId || !customerId) return;
     setLoading(true);
     try {
-      const c = await customerService.getCustomerById(activeTenantId, customerId);
+      const [c, ordersRes] = await Promise.all([
+        customerService.getCustomerById(activeTenantId, customerId),
+        can('sales.view')
+          ? salesService
+              .getOrders(activeTenantId, { customerId, pageSize: 20 })
+              .then((r) => r.items)
+              .catch(() => [])
+          : Promise.resolve([]),
+      ]);
       setCustomer(c);
+      setCustomerOrders(ordersRes);
       setSelectedGroupId(c.groupId ?? '');
       setNewCreditLimit(c.financial.creditLimit);
     } catch (err) {
@@ -230,20 +242,40 @@ export const CustomerDetailPage: React.FC = () => {
 
       {tab === 'purchases' && (
         <div className="space-y-4">
-          <AlertBanner
-            variant="info"
-            title="Sales Orders Module (Future Phase)"
-            message="Mock purchase orders displayed below demonstrate customer order history integration."
-          />
+          <div className="flex items-center justify-between">
+            <p className="text-xs text-slate-500">Live Wholesale Sales Orders placed by {customer.name}.</p>
+            {can('sales.create_order') && (
+              <Link to="/app/sales/orders/new">
+                <Button size="xs" variant="outline">
+                  New Sales Order
+                </Button>
+              </Link>
+            )}
+          </div>
           <Card>
             <CardContent className="divide-y divide-slate-100 p-0 text-xs dark:divide-zinc-800">
-              <div className="flex items-center justify-between px-5 py-3">
-                <div>
-                  <p className="font-medium text-slate-900 dark:text-zinc-100">SO-MOCK-2026-109</p>
-                  <p className="text-slate-500">Mock Wholesale Order Preview</p>
-                </div>
-                <Badge variant="success">Fulfilled</Badge>
-              </div>
+              {customerOrders.length === 0 ? (
+                <p className="p-5 text-slate-500">No sales orders recorded for this customer yet.</p>
+              ) : (
+                customerOrders.map((so) => (
+                  <div key={so.id} className="flex items-center justify-between px-5 py-3">
+                    <div>
+                      <Link
+                        to={`/app/sales/orders/${so.id}`}
+                        className="font-mono font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                      >
+                        {so.orderNumber}
+                      </Link>
+                      <p className="text-slate-500">
+                        {so.warehouseName} &middot; {formatCurrency(so.grandTotal, currency)}
+                      </p>
+                    </div>
+                    <Badge variant={so.status === 'delivered' ? 'success' : 'info'}>
+                      {so.status.replace(/_/g, ' ')}
+                    </Badge>
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
         </div>

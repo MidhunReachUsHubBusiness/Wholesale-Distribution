@@ -54,6 +54,7 @@ import type {
 import type { PermissionCode } from '@/lib/permissions';
 import type { User } from '@/types/auth';
 import { getMockDb, recomputeDerivedCounts } from './mockDb';
+import { nextDocumentNumber } from './referenceNumbers';
 
 export interface Phase2HandlerContext {
   config: InternalAxiosRequestConfig;
@@ -2274,10 +2275,12 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
       if (!product || !warehouse) {
         throw makeError(config, 404, 'INVALID_REFERENCE', 'Product and warehouse are required.');
       }
+      const nowIso = new Date().toISOString();
+      const reqNum = nextDocumentNumber(db.docSequences, tenantId, 'PR');
       const created: PurchaseRequisition = {
         id: `req-${Date.now()}`,
         tenantId,
-        requisitionNumber: `PR-${Date.now().toString().slice(-6)}`,
+        requisitionNumber: reqNum,
         productId: product.id,
         productName: product.name,
         sku: product.sku,
@@ -2289,9 +2292,49 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
         notes: body.notes?.trim() || undefined,
         status: 'draft_mock',
         createdByName: user.fullName,
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
       };
       db.purchaseRequisitions.unshift(created);
+      db.requisitions.unshift({
+        id: `preq-${Date.now()}`,
+        tenantId,
+        requisitionNumber: reqNum,
+        requestedByUserId: user.id,
+        requestedByName: user.fullName,
+        requiredWarehouseId: warehouse.id,
+        requiredWarehouseName: warehouse.name,
+        requestedDate: nowIso.slice(0, 10),
+        requiredDate: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10),
+        priority: 'high',
+        reason: body.notes?.trim() || `Low-stock replenishment request for ${product.sku}`,
+        attachments: [],
+        items: [
+          {
+            id: `pri-${Date.now()}`,
+            productId: product.id,
+            productName: product.name,
+            sku: product.sku,
+            unitName: product.primaryUnitName,
+            requestedQuantity: Number(body.requestedQuantity),
+            estimatedUnitCost: product.purchasePrice,
+            preferredSupplierId: product.preferredSupplierId ?? null,
+            preferredSupplierName: product.preferredSupplierName,
+          },
+        ],
+        comments: [],
+        status: 'pending_approval',
+        activityHistory: [
+          {
+            id: `act-${Date.now()}`,
+            action: 'Raised from Low Stock',
+            actorName: user.fullName,
+            details: `Created from Low Stock Monitoring for ${warehouse.name} (${body.requestedQuantity} ${product.primaryUnitName}).`,
+            createdAt: nowIso,
+          },
+        ],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
       return { matched: true, data: created };
     }
   }
