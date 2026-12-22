@@ -91,6 +91,7 @@ export interface CreateSalesReturnPayload {
   reason: ReturnReason;
   submitForApproval?: boolean;
   notes?: string;
+  idempotencyKey?: string;
   items: Array<{
     salesOrderItemId?: string;
     productId: string;
@@ -104,6 +105,7 @@ export interface CreateSalesReturnPayload {
 export interface InspectAndProcessSalesReturnPayload {
   createCreditNote?: boolean;
   notes?: string;
+  idempotencyKey?: string;
   items: Array<{
     itemId: string;
     inspectionCondition: InspectionCondition;
@@ -214,6 +216,7 @@ export interface CreatePurchaseReturnPayload {
   reason: ReturnReason;
   submitForApproval?: boolean;
   notes?: string;
+  idempotencyKey?: string;
   items: Array<{
     productId: string;
     variantId?: string | null;

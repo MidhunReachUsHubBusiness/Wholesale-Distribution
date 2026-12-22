@@ -358,8 +358,9 @@ All procurement transactions are scoped by `tenant_id` and preserve strict separ
 | `GET` | `/tenants/{tenant_id}/billing/invoices/{inv_id}/` | `sales.view` | `—` | `{ invoice, payments, creditNotes }` |
 | `POST` | `/tenants/{tenant_id}/billing/invoices/{inv_id}/{action}/` | `manage_invoices` / `record_payments` | `action` in `issue \| cancel \| payments` (`RecordPaymentPayload` when `payments`) | `SalesInvoice` or `{ invoice, payment }` |
 | `GET` | `/tenants/{tenant_id}/purchasing/bills/` | `purchases.view` | Query: `search`, `status` | `PurchaseBill[]` |
-| `POST` | `/tenants/{tenant_id}/purchasing/bills/` | `purchases.manage_bills` | `CreatePurchaseBillPayload` (never modifies inventory) | `PurchaseBill` |
-| `POST` | `/tenants/{tenant_id}/purchasing/bills/{bill_id}/payments/` | `purchases.record_payments` | `RecordPaymentPayload` | `{ bill, payment }` |
+| `POST` | `/tenants/{tenant_id}/purchasing/bills/` | `purchases.manage_bills` | `CreatePurchaseBillPayload` (never modifies inventory; supports `idempotencyKey`) | `PurchaseBill` |
+| `POST` | `/tenants/{tenant_id}/purchasing/bills/{bill_id}/cancel/` | `purchases.manage_bills` | Reverses posted GL entry (blocked if paid or debited) & frees linked GRNs | `PurchaseBill` |
+| `POST` | `/tenants/{tenant_id}/purchasing/bills/{bill_id}/payments/` | `purchases.record_payments` | `RecordPaymentPayload` (includes `paymentAccountId` & `idempotencyKey`) | `{ bill, payment }` |
 | `GET` | `/tenants/{tenant_id}/billing/payments/` | `sales.view \| purchases.view \| finance.view` | Query: `direction`, `documentId` | `PaymentRecord[]` |
 | `GET` | `/tenants/{tenant_id}/billing/credit-notes/` | `returns.view` | `—` | `CreditNote[]` |
 | `GET` | `/tenants/{tenant_id}/billing/debit-notes/` | `returns.view` | `—` | `DebitNote[]` |
@@ -417,3 +418,11 @@ All Phase 4 monetary boundaries serialize exact 2-decimal strings (`"1250.50"`) 
 3. **Idempotent Subledger Posting**: Enforce a database unique constraint on `(tenant_id, idempotency_key)` (e.g. `sales_invoice:{id}`, `grn:{id}`, `purchase_bill:{id}`, `payment:{id}`, `dispatch_cogs:{id}`, `credit_note:{id}`, `debit_note:{id}`, `expense:{id}`, `reversal:{id}`).
 4. **Fiscal Period Locking**: Enforce `status` (`open`, `soft_closed`, `closed`) inside the atomic transaction boundary for both manual journals and automated operational postings (invoices, GRNs, bills, payments, dispatches, returns, stock adjustments).
 5. **Control Account Protection**: Reject manual journal lines targeting system control accounts (`allowDirectPosting: false`, such as AR 1200, AP 2100, Inventory 1300, GRNI 2110, Output/Input GST) so subledgers and GL control accounts never diverge.
+6. **Perpetual WAC Valuation & Subledger Consistency**:
+   - Accepted GRN receipts update Weighted Average Cost (`WAC`) before incrementing physical quantities; dispatches (`COGS`) and stock adjustments post at applicable WAC; inventory valuation covers **physical sellable units (`available + reserved`)** to match `Inventory Asset 1300`. Seeded opening balances reflect initial catalog purchase cost baseline because pre-go-live historical PO layers are not present.
+   - Credit/Debit Notes cap invoice/bill allocation at `outstandingAmount` (`appliedAmount`) and retain excess as `unappliedAmount` so `AR Control (1200)` / `AP Control (2100)` always tie exactly to Customer/Supplier subledgers.
+7. **Tax Registration Regime Rules**:
+   - `Regular GST`: Claims recoverable Input CGST/SGST/IGST ITC (`1410`/`1420`/`1430`) and posts Output CGST/SGST/IGST (`2210`/`2220`/`2230`).
+   - `Composition Scheme`: Non-ITC vendor purchase tax is absorbed into cost/expense (`5400`/expense); zero ITC claimed.
+   - `Unregistered`: No Output GST liability or Input ITC claimed.
+   - `VAT / International`: Indian GST filing & accounts (`1410–1430`, `2210–2230`) are disallowed/deferred until international VAT rules are implemented.

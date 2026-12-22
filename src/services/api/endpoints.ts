@@ -167,6 +167,8 @@ export const API_ENDPOINTS = {
     bills: (tenantId: string) => `/tenants/${tenantId}/purchasing/bills/`,
     billDetail: (tenantId: string, billId: string) =>
       `/tenants/${tenantId}/purchasing/bills/${billId}/`,
+    billAction: (tenantId: string, billId: string, action: string) =>
+      `/tenants/${tenantId}/purchasing/bills/${billId}/${action}/`,
     billPayments: (tenantId: string, billId: string) =>
       `/tenants/${tenantId}/purchasing/bills/${billId}/payments/`,
   },

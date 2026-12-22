@@ -567,9 +567,89 @@ export function createManualJournal(
 
 // ================== AUTOMATED SUBLEDGER EVENT POSTINGS ==================
 
-function isRegularGstTenant(db: AccountingDbView, tenantId: string): boolean {
+function getTenantTaxRegime(db: AccountingDbView, tenantId: string) {
   const tenant = db.tenants.find((t) => t.id === tenantId);
-  return (tenant?.registration.taxRegistrationType ?? 'Regular GST') === 'Regular GST';
+  return tenant?.registration.taxRegistrationType ?? 'Regular GST';
+}
+
+function isRegularGstTenant(db: AccountingDbView, tenantId: string): boolean {
+  return getTenantTaxRegime(db, tenantId) === 'Regular GST';
+}
+
+export function postPartyOpeningBalanceJournal(
+  db: AccountingDbView,
+  tenantId: string,
+  params: {
+    partyType: 'customer' | 'supplier';
+    partyId: string;
+    partyCode: string;
+    partyName: string;
+    openingBalance: number;
+    entryDate?: string;
+  },
+  actorName: string,
+): JournalEntry | null {
+  const minor = toMinorUnits(params.openingBalance);
+  if (minor <= 0) return null;
+
+  const openEqAcc = resolveSystemAccount(db, tenantId, 'opening_balance_equity');
+  const controlAcc = resolveSystemAccount(
+    db,
+    tenantId,
+    params.partyType === 'customer' ? 'accounts_receivable' : 'accounts_payable',
+  );
+  const entryDate = params.entryDate || new Date().toISOString().slice(0, 10);
+
+  return createJournalEntryRecord(db, tenantId, {
+    entryDate,
+    entryKind: 'opening',
+    sourceEventType: 'opening_balance',
+    sourceEventId: params.partyId,
+    sourceDocumentNumber: `OPEN-${params.partyCode}`,
+    idempotencyKey: `opening_party:${params.partyType}:${params.partyId}`,
+    reference: params.partyCode,
+    memo: `Opening ${params.partyType === 'customer' ? 'receivable' : 'payable'} balance for ${params.partyName}`,
+    actorName,
+    postImmediately: true,
+    isSystemPosting: true,
+    allowSoftClosedOverride: true,
+    lines:
+      params.partyType === 'customer'
+        ? [
+            {
+              accountId: controlAcc.id,
+              debitMinor: minor,
+              creditMinor: 0,
+              description: `Opening AR (${params.partyCode})`,
+              partyType: 'customer',
+              partyId: params.partyId,
+              partyName: params.partyName,
+            },
+            {
+              accountId: openEqAcc.id,
+              debitMinor: 0,
+              creditMinor: minor,
+              description: `Opening equity offset (${params.partyName})`,
+            },
+          ]
+        : [
+            {
+              accountId: openEqAcc.id,
+              debitMinor: minor,
+              creditMinor: 0,
+              description: `Opening equity offset (${params.partyName})`,
+            },
+            {
+              accountId: controlAcc.id,
+              debitMinor: 0,
+              creditMinor: minor,
+              description: `Opening AP (${params.partyCode})`,
+              partyType: 'supplier',
+              partyId: params.partyId,
+              partyName: params.partyName,
+            },
+          ],
+  });
 }
 
 export function postSalesInvoiceJournal(
@@ -584,6 +664,20 @@ export function postSalesInvoiceJournal(
   const totalMinor = toMinorUnits(invoice.grandTotal);
   if (totalMinor <= 0) return null;
 
+  const regime = getTenantTaxRegime(db, tenantId);
+  const cgstMinor = toMinorUnits(invoice.cgstTotal);
+  const sgstMinor = toMinorUnits(invoice.sgstTotal);
+  const igstMinor = toMinorUnits(invoice.igstTotal);
+  const totalTaxMinor = addMinor(cgstMinor, sgstMinor, igstMinor);
+
+  if (regime !== 'Regular GST' && totalTaxMinor > 0) {
+    throw new AccountingDomainError(
+      400,
+      'TAX_REGIME_GST_DISALLOWED',
+      `Tenant registration "${regime}" cannot post Indian output GST liability (${minorToDecimalString(totalTaxMinor)}). Issue 0% tax invoices or configure Regular GST.`,
+    );
+  }
+
   const arAcc = resolveSystemAccount(db, tenantId, 'accounts_receivable');
   const revAcc = resolveSystemAccount(db, tenantId, 'sales_revenue');
   const chargesAcc = resolveSystemAccount(db, tenantId, 'other_shipping_charges_income');
@@ -595,9 +689,6 @@ export function postSalesInvoiceJournal(
   const taxableTotalMinor = toMinorUnits(invoice.taxableValue);
   const chargesMinor = toMinorUnits(invoice.additionalCharges);
   const salesRevMinor = Math.max(0, subMinor(taxableTotalMinor, chargesMinor));
-  const cgstMinor = toMinorUnits(invoice.cgstTotal);
-  const sgstMinor = toMinorUnits(invoice.sgstTotal);
-  const igstMinor = toMinorUnits(invoice.igstTotal);
 
   const lines: CreateAndPostJournalParams['lines'] = [
     {
@@ -752,7 +843,16 @@ export function postPurchaseBillJournal(
   const cgstMinor = toMinorUnits(bill.cgstTotal);
   const sgstMinor = toMinorUnits(bill.sgstTotal);
   const igstMinor = toMinorUnits(bill.igstTotal);
-  const claimItc = isRegularGstTenant(db, tenantId);
+  const regime = getTenantTaxRegime(db, tenantId);
+  const totalTaxMinor = addMinor(cgstMinor, sgstMinor, igstMinor);
+  if (regime === 'VAT / International' && totalTaxMinor > 0) {
+    throw new AccountingDomainError(
+      400,
+      'UNSUPPORTED_TAX_REGIME',
+      'VAT / International tenants cannot post Indian CGST/SGST/IGST accounts; use 0% tax lines or configure Regular GST.',
+    );
+  }
+  const claimItc = regime === 'Regular GST';
 
   const lines: CreateAndPostJournalParams['lines'] = [];
   if (grnClearingMinor > 0) {
@@ -1039,17 +1139,27 @@ export function postCreditNoteJournal(
   const totalMinor = toMinorUnits(creditNote.grandTotal);
   if (totalMinor <= 0) return null;
 
+  const regime = getTenantTaxRegime(db, tenantId);
+  const taxableMinor = toMinorUnits(creditNote.taxableValue);
+  const cgstMinor = toMinorUnits(creditNote.cgstTotal);
+  const sgstMinor = toMinorUnits(creditNote.sgstTotal);
+  const igstMinor = toMinorUnits(creditNote.igstTotal);
+  const totalTaxMinor = addMinor(cgstMinor, sgstMinor, igstMinor);
+
+  if (regime !== 'Regular GST' && totalTaxMinor > 0) {
+    throw new AccountingDomainError(
+      400,
+      'TAX_REGIME_GST_DISALLOWED',
+      `Tenant registration "${regime}" cannot reverse Indian output GST (${minorToDecimalString(totalTaxMinor)}).`,
+    );
+  }
+
   const arAcc = resolveSystemAccount(db, tenantId, 'accounts_receivable');
   const returnsContraAcc = resolveSystemAccount(db, tenantId, 'sales_returns_allowance');
   const outCgstAcc = resolveSystemAccount(db, tenantId, 'output_cgst');
   const outSgstAcc = resolveSystemAccount(db, tenantId, 'output_sgst');
   const outIgstAcc = resolveSystemAccount(db, tenantId, 'output_igst');
   const roundAcc = resolveSystemAccount(db, tenantId, 'rounding_adjustment');
-
-  const taxableMinor = toMinorUnits(creditNote.taxableValue);
-  const cgstMinor = toMinorUnits(creditNote.cgstTotal);
-  const sgstMinor = toMinorUnits(creditNote.sgstTotal);
-  const igstMinor = toMinorUnits(creditNote.igstTotal);
 
   const lines: CreateAndPostJournalParams['lines'] = [];
   if (taxableMinor > 0) {
@@ -1306,6 +1416,7 @@ export function postInventoryAdjustmentJournal(
     productName: string;
     warehouseName: string;
     quantityDelta: number;
+    damagedDelta?: number;
     adjustmentDate: string;
     reason: string;
   },
@@ -1317,7 +1428,14 @@ export function postInventoryAdjustmentJournal(
   if (amountMinor <= 0) return null;
 
   const invAcc = resolveSystemAccount(db, tenantId, 'inventory_asset');
-  const adjAcc = resolveSystemAccount(db, tenantId, 'inventory_shrinkage_adjustment');
+  const isDamageWriteOff =
+    params.quantityDelta < 0 &&
+    (params.reason === 'Damaged goods' || (params.damagedDelta ?? 0) > 0);
+  const adjAcc = resolveSystemAccount(
+    db,
+    tenantId,
+    isDamageWriteOff ? 'damaged_inventory_loss' : 'inventory_shrinkage_adjustment',
+  );
 
   const isIncrease = params.quantityDelta > 0;
   return createJournalEntryRecord(db, tenantId, {
@@ -1334,12 +1452,12 @@ export function postInventoryAdjustmentJournal(
     isSystemPosting: true,
     lines: isIncrease
       ? [
-          { accountId: invAcc.id, debitMinor: amountMinor, creditMinor: 0, description: 'Stock count increase' },
+          { accountId: invAcc.id, debitMinor: amountMinor, creditMinor: 0, description: 'Stock count increase (at WAC)' },
           { accountId: adjAcc.id, debitMinor: 0, creditMinor: amountMinor, description: 'Inventory adjustment recovery' },
         ]
       : [
-          { accountId: adjAcc.id, debitMinor: amountMinor, creditMinor: 0, description: `Shrinkage/adjustment (${params.reason})` },
-          { accountId: invAcc.id, debitMinor: 0, creditMinor: amountMinor, description: 'Inventory asset write-down' },
+          { accountId: adjAcc.id, debitMinor: amountMinor, creditMinor: 0, description: `${isDamageWriteOff ? 'Damaged goods write-off' : 'Shrinkage/adjustment'} (${params.reason})` },
+          { accountId: invAcc.id, debitMinor: 0, creditMinor: amountMinor, description: 'Inventory asset reduction (at WAC)' },
         ],
   });
 }
@@ -1351,8 +1469,17 @@ export function postExpenseVoucherJournal(
   actorName: string,
   allowSoftClosedOverride = false,
 ): JournalEntry {
+  const regime = getTenantTaxRegime(db, tenantId);
+  const voucherTaxTotal = addMinor(voucher.cgstMinor, voucher.sgstMinor, voucher.igstMinor);
+  if (regime === 'VAT / International' && voucherTaxTotal > 0) {
+    throw new AccountingDomainError(
+      400,
+      'UNSUPPORTED_TAX_REGIME',
+      'VAT / International tax regime cannot post Indian CGST/SGST/IGST lines.',
+    );
+  }
   const expenseAcc = resolveAccountById(db, tenantId, voucher.categoryAccountId);
-  const claimItc = isRegularGstTenant(db, tenantId) && voucher.taxEligibleForItc;
+  const claimItc = regime === 'Regular GST' && voucher.taxEligibleForItc;
   const inCgstAcc = resolveSystemAccount(db, tenantId, 'input_cgst');
   const inSgstAcc = resolveSystemAccount(db, tenantId, 'input_sgst');
   const inIgstAcc = resolveSystemAccount(db, tenantId, 'input_igst');
@@ -1434,8 +1561,8 @@ export function syncPartySubledgerBalances(db: AccountingDbView, tenantId: strin
   const activeInvoices = db.salesInvoices.filter(
     (i) => i.tenantId === tenantId && !['draft', 'cancelled'].includes(i.status),
   );
-  const unappliedCreditNotes = db.creditNotes.filter(
-    (cn) => cn.tenantId === tenantId && cn.status === 'issued' && !cn.invoiceId,
+  const postedCreditNotes = db.creditNotes.filter(
+    (cn) => cn.tenantId === tenantId && cn.status !== 'draft',
   );
 
   for (const customer of db.customers) {
@@ -1444,20 +1571,22 @@ export function syncPartySubledgerBalances(db: AccountingDbView, tenantId: strin
     const invOutstandingMinor = activeInvoices
       .filter((i) => i.customerId === customer.id)
       .reduce((acc, i) => addMinor(acc, toMinorUnits(i.outstandingAmount)), 0);
-    const cnMinor = unappliedCreditNotes
+    const unappliedCnMinor = postedCreditNotes
       .filter((cn) => cn.customerId === customer.id)
-      .reduce((acc, cn) => addMinor(acc, toMinorUnits(cn.grandTotal)), 0);
-    customer.financial.outstandingBalance = Math.max(
-      0,
-      fromMinorUnits(subMinor(addMinor(openMinor, invOutstandingMinor), cnMinor)),
+      .reduce((acc, cn) => {
+        const unapplied = cn.unappliedAmount ?? (!cn.invoiceId ? cn.grandTotal : 0);
+        return addMinor(acc, toMinorUnits(unapplied));
+      }, 0);
+    customer.financial.outstandingBalance = fromMinorUnits(
+      subMinor(addMinor(openMinor, invOutstandingMinor), unappliedCnMinor),
     );
   }
 
   const activeBills = db.purchaseBills.filter(
     (b) => b.tenantId === tenantId && !['draft', 'cancelled'].includes(b.status),
   );
-  const unappliedDebitNotes = db.debitNotes.filter(
-    (dn) => dn.tenantId === tenantId && dn.status === 'issued' && !dn.purchaseBillId,
+  const postedDebitNotes = db.debitNotes.filter(
+    (dn) => dn.tenantId === tenantId && dn.status !== 'draft',
   );
   const apExpenseVouchers = db.expenseVouchers.filter(
     (e) =>
@@ -1476,12 +1605,14 @@ export function syncPartySubledgerBalances(db: AccountingDbView, tenantId: strin
     const apExpMinor = apExpenseVouchers
       .filter((e) => e.supplierId === supplier.id)
       .reduce((acc, e) => addMinor(acc, e.totalMinor), 0);
-    const dnMinor = unappliedDebitNotes
+    const unappliedDnMinor = postedDebitNotes
       .filter((dn) => dn.supplierId === supplier.id)
-      .reduce((acc, dn) => addMinor(acc, toMinorUnits(dn.grandTotal)), 0);
-    supplier.financial.outstandingBalance = Math.max(
-      0,
-      fromMinorUnits(subMinor(addMinor(openMinor, billOutstandingMinor, apExpMinor), dnMinor)),
+      .reduce((acc, dn) => {
+        const unapplied = dn.unappliedAmount ?? (!dn.purchaseBillId ? dn.grandTotal : 0);
+        return addMinor(acc, toMinorUnits(unapplied));
+      }, 0);
+    supplier.financial.outstandingBalance = fromMinorUnits(
+      subMinor(addMinor(openMinor, billOutstandingMinor, apExpMinor), unappliedDnMinor),
     );
   }
 }
@@ -1921,7 +2052,17 @@ export function buildSubledgerReport(
         const notesMinor = custNotes.reduce((acc, cn) => addMinor(acc, toMinorUnits(cn.grandTotal)), 0);
         const closingMinor = toMinorUnits(c.financial.outstandingBalance);
 
-        const aging = { current: openingMinor, days1To30: 0, days31To60: 0, days61To90: 0, days90Plus: 0 };
+        const unappliedCnMinor = custNotes.reduce(
+          (acc, cn) => addMinor(acc, toMinorUnits(cn.unappliedAmount ?? (!cn.invoiceId ? cn.grandTotal : 0))),
+          0,
+        );
+        const aging = {
+          current: subMinor(openingMinor, unappliedCnMinor),
+          days1To30: 0,
+          days31To60: 0,
+          days61To90: 0,
+          days90Plus: 0,
+        };
         for (const inv of custInvs) {
           const outMinor = toMinorUnits(inv.outstandingAmount);
           if (outMinor <= 0) continue;
@@ -2032,7 +2173,34 @@ export function buildSubledgerReport(
       const notesMinor = supNotes.reduce((acc, dn) => addMinor(acc, toMinorUnits(dn.grandTotal)), 0);
       const closingMinor = toMinorUnits(s.financial.outstandingBalance);
 
-      const aging = { current: openingMinor, days1To30: 0, days31To60: 0, days61To90: 0, days90Plus: 0 };
+      const unappliedDnMinor = supNotes.reduce(
+        (acc, dn) => addMinor(acc, toMinorUnits(dn.unappliedAmount ?? (!dn.purchaseBillId ? dn.grandTotal : 0))),
+        0,
+      );
+      const aging = {
+        current: subMinor(openingMinor, unappliedDnMinor),
+        days1To30: 0,
+        days31To60: 0,
+        days61To90: 0,
+        days90Plus: 0,
+      };
+      for (const exp of supExps) {
+        aging.current = addMinor(aging.current, exp.totalMinor);
+        openDocuments.push({
+          documentId: exp.id,
+          documentNumber: exp.voucherNumber,
+          documentDate: exp.expenseDate,
+          dueDate: exp.expenseDate,
+          daysOverdue: 0,
+          partyId: s.id,
+          partyName: s.name,
+          grandTotal: exp.totalAmount,
+          paidAmount: '0.00',
+          notesAmount: '0.00',
+          outstandingAmount: exp.totalAmount,
+          status: exp.status,
+        });
+      }
       for (const bill of supBills) {
         const outMinor = toMinorUnits(bill.outstandingAmount);
         if (outMinor <= 0) continue;
@@ -2140,6 +2308,44 @@ export function buildGstTaxReport(
   const currency = tenant?.preferences.currency ?? 'INR';
   const taxType = tenant?.registration.taxRegistrationType ?? 'Regular GST';
   const regularGst = taxType === 'Regular GST';
+  const gstSupported = taxType !== 'VAT / International' && taxType !== 'Unregistered';
+  const regimeNote =
+    taxType === 'Regular GST'
+      ? 'Regular GST: eligible input GST posts to recoverable ITC (1410/1420/1430) and offsets Output GST (2210/2220/2230).'
+      : taxType === 'Composition Scheme'
+        ? 'Composition Scheme: vendor purchase tax is non-creditable (absorbed into purchase/expense cost); zero ITC is claimed.'
+        : taxType === 'Unregistered'
+          ? 'Unregistered business: GST output tax is not collected on sales and zero purchase ITC is claimed.'
+          : 'VAT / International: Indian GST filing is deferred/unsupported under this registration type.';
+
+  if (taxType === 'VAT / International') {
+    return {
+      tenantTaxType: taxType,
+      tenantGstin: tenant?.registration.gstin,
+      gstSupported: false,
+      regimeNote,
+      dateFrom,
+      dateTo,
+      currency,
+      outputCgst: '0.00',
+      outputSgst: '0.00',
+      outputIgst: '0.00',
+      outputGrossTotal: '0.00',
+      outputCreditNoteAdjustment: '0.00',
+      netOutputTax: '0.00',
+      inputCgst: '0.00',
+      inputSgst: '0.00',
+      inputIgst: '0.00',
+      inputGrossItc: '0.00',
+      inputDebitNoteAdjustment: '0.00',
+      netEligibleItc: '0.00',
+      blockedItcTax: '0.00',
+      netGstPayable: '0.00',
+      glOutputTaxBalance: '0.00',
+      glInputItcBalance: '0.00',
+      transactions: [],
+    };
+  }
 
   const transactions: GstTaxTransactionRow[] = [];
   const journalMap = new Map(
@@ -2317,6 +2523,8 @@ export function buildGstTaxReport(
   return {
     tenantTaxType: taxType,
     tenantGstin: tenant?.registration.gstin,
+    gstSupported,
+    regimeNote,
     dateFrom,
     dateTo,
     currency,

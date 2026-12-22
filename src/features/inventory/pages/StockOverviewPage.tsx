@@ -136,11 +136,16 @@ export const StockOverviewPage: React.FC = () => {
     },
     {
       key: 'total',
-      header: 'Physical Total',
+      header: 'Physical / WAC Value',
       cell: (r) => (
-        <span className="text-xs font-medium text-slate-800 dark:text-zinc-200">
-          {r.totalQuantity} {r.unitShortName}
-        </span>
+        <div className="font-mono text-xs">
+          <p className="font-semibold text-slate-800 dark:text-zinc-200">
+            {r.totalQuantity} {r.unitShortName} ({r.sellableQuantity} sellable)
+          </p>
+          <p className="text-[11px] text-slate-500">
+            {formatCurrency(r.stockValue, currency)} @ {formatCurrency(r.unitCost, currency)} WAC
+          </p>
+        </div>
       ),
     },
     {
@@ -184,6 +189,14 @@ export const StockOverviewPage: React.FC = () => {
 
       {error && <AlertBanner variant="danger" message={error} />}
 
+      {metrics?.valuationLimitationNote && (
+        <AlertBanner
+          variant="info"
+          title={`Inventory Valuation Basis (${metrics.valuationMethod})`}
+          message={metrics.valuationLimitationNote}
+        />
+      )}
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard
           label="Tracked Products"
@@ -196,8 +209,9 @@ export const StockOverviewPage: React.FC = () => {
           icon={<Boxes className="h-4 w-4" />}
         />
         <StatCard
-          label="Inventory Value"
+          label="Inventory Value (WAC)"
           value={formatCurrency(metrics?.totalInventoryValue ?? 0, currency)}
+          hint="Available + Reserved @ WAC"
           icon={<DollarSign className="h-4 w-4" />}
         />
         <StatCard

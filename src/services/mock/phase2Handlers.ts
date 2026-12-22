@@ -57,8 +57,13 @@ import { getMockDb, recomputeDerivedCounts } from './mockDb';
 import {
   AccountingDomainError,
   assertPeriodAllowsPosting,
+  fromMinorUnits,
+  getInventoryWacMinor,
   postInventoryAdjustmentJournal,
+  postPartyOpeningBalanceJournal,
   resolvePeriodForDate,
+  syncPartySubledgerBalances,
+  toMinorUnits,
 } from './phase4PostingEngine';
 import { nextDocumentNumber } from './referenceNumbers';
 
@@ -133,9 +138,11 @@ function buildStockView(stock: InventoryStock): InventoryStockView | null {
     : undefined;
   const unit = db.units.find((u) => u.id === product.primaryUnitId);
 
-  const totalQuantity =
-    stock.availableQuantity + stock.reservedQuantity + stock.damagedQuantity;
-  const unitCost = variant?.purchasePrice ?? product.purchasePrice;
+  const sellableQuantity = stock.availableQuantity + stock.reservedQuantity;
+  const totalQuantity = sellableQuantity + stock.damagedQuantity;
+  const unitCostMinor = getInventoryWacMinor(db, stock.tenantId, stock.productId, stock.variantId);
+  const unitCost = fromMinorUnits(unitCostMinor);
+  const stockValue = fromMinorUnits(sellableQuantity * unitCostMinor);
   const stockStatus: StockStatus =
     stock.availableQuantity <= 0
       ? 'out_of_stock'
@@ -156,8 +163,12 @@ function buildStockView(stock: InventoryStock): InventoryStockView | null {
     reorderLevel: product.reorderLevel,
     minStockLevel: product.minStockLevel,
     unitCost,
+    sellableQuantity,
     totalQuantity,
-    stockValue: stock.availableQuantity * unitCost,
+    valuationMethod: 'WAC',
+    valuationNote:
+      'Perpetual WAC across Available + Reserved physical units; seed opening balances reflect initial unit cost baseline.',
+    stockValue,
     stockStatus,
   };
 }
@@ -782,6 +793,7 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
 
     if (method === 'GET') {
       requireTenantMembership(config, user, tenantId, 'suppliers.view');
+      syncPartySubledgerBalances(db, tenantId);
       recomputeDerivedCounts(db);
       const filter: SupplierListParams = {
         search: (params.search as string | undefined) ?? query.get('search') ?? '',
@@ -890,6 +902,21 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
         updatedAt: nowIso,
       };
       db.suppliers.unshift(created);
+      if (created.financial.openingBalance > 0) {
+        postPartyOpeningBalanceJournal(
+          db,
+          tenantId,
+          {
+            partyType: 'supplier',
+            partyId: created.id,
+            partyCode: created.code,
+            partyName: created.name,
+            openingBalance: created.financial.openingBalance,
+          },
+          user.fullName,
+        );
+      }
+      syncPartySubledgerBalances(db, tenantId);
       return { matched: true, data: created };
     }
   }
@@ -903,6 +930,7 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
 
     if (method === 'GET') {
       requireTenantMembership(config, user, tenantId!, 'suppliers.view');
+      syncPartySubledgerBalances(db, tenantId!);
       recomputeDerivedCounts(db);
       return { matched: true, data: supplier };
     }
@@ -964,18 +992,30 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
           paymentTerms: body.paymentTerms,
           customPaymentDays: body.customPaymentDays,
           creditLimit: Number(body.creditLimit ?? supplier.financial.creditLimit),
-          openingBalance: Number(body.openingBalance ?? supplier.financial.openingBalance),
           bankName: body.bankName?.trim() || undefined,
           accountNumber: body.accountNumber?.trim() || undefined,
           ifscCode: body.ifscCode?.trim().toUpperCase() || undefined,
         };
       }
 
+      syncPartySubledgerBalances(db, tenantId!);
       supplier.updatedAt = new Date().toISOString();
       return { matched: true, data: supplier };
     }
     if (method === 'DELETE') {
       requireTenantMembership(config, user, tenantId!, 'suppliers.delete');
+      const hasTx =
+        db.purchaseOrders.some((p) => p.tenantId === tenantId && p.supplierId === supplierId) ||
+        db.purchaseBills.some((b) => b.tenantId === tenantId && b.supplierId === supplierId) ||
+        supplier.financial.outstandingBalance !== 0;
+      if (hasTx) {
+        throw makeError(
+          config,
+          409,
+          'PARTY_HAS_TRANSACTIONS',
+          'Suppliers with purchase orders, bills, or non-zero AP balances cannot be deleted.',
+        );
+      }
       db.suppliers = db.suppliers.filter((s) => s.id !== supplierId);
       db.supplierProducts = db.supplierProducts.filter((sp) => sp.supplierId !== supplierId);
       return { matched: true, data: { success: true } };
@@ -1122,6 +1162,7 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
 
     if (method === 'GET') {
       requireTenantMembership(config, user, tenantId, 'customers.view');
+      syncPartySubledgerBalances(db, tenantId);
       const filter: CustomerListParams = {
         search: (params.search as string | undefined) ?? query.get('search') ?? '',
         groupId: (params.groupId as string | undefined) ?? query.get('groupId') ?? 'all',
@@ -1237,6 +1278,21 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
         updatedAt: nowIso,
       };
       db.customers.unshift(created);
+      if (created.financial.openingBalance > 0) {
+        postPartyOpeningBalanceJournal(
+          db,
+          tenantId,
+          {
+            partyType: 'customer',
+            partyId: created.id,
+            partyCode: created.code,
+            partyName: created.name,
+            openingBalance: created.financial.openingBalance,
+          },
+          user.fullName,
+        );
+      }
+      syncPartySubledgerBalances(db, tenantId);
       recomputeDerivedCounts(db);
       return { matched: true, data: created };
     }
@@ -1251,6 +1307,7 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
 
     if (method === 'GET') {
       requireTenantMembership(config, user, tenantId!, 'customers.view');
+      syncPartySubledgerBalances(db, tenantId!);
       return { matched: true, data: customer };
     }
     if (method === 'PATCH') {
@@ -1317,11 +1374,24 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
       if (body.status !== undefined) customer.status = body.status;
 
       customer.updatedAt = new Date().toISOString();
+      syncPartySubledgerBalances(db, tenantId!);
       recomputeDerivedCounts(db);
       return { matched: true, data: customer };
     }
     if (method === 'DELETE') {
       requireTenantMembership(config, user, tenantId!, 'customers.delete');
+      const hasTx =
+        db.salesOrders.some((o) => o.tenantId === tenantId && o.customerId === customerId) ||
+        db.salesInvoices.some((i) => i.tenantId === tenantId && i.customerId === customerId) ||
+        customer.financial.outstandingBalance !== 0;
+      if (hasTx) {
+        throw makeError(
+          config,
+          409,
+          'PARTY_HAS_TRANSACTIONS',
+          'Customers with sales orders, invoices, or non-zero AR balances cannot be deleted.',
+        );
+      }
       db.customers = db.customers.filter((c) => c.id !== customerId);
       recomputeDerivedCounts(db);
       return { matched: true, data: { success: true } };
@@ -1697,7 +1767,12 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
     const metrics: InventorySummaryMetrics = {
       totalTrackedProducts: trackedProducts.size,
       totalStockQuantity: allViews.reduce((acc, v) => acc + v.totalQuantity, 0),
-      totalInventoryValue: allViews.reduce((acc, v) => acc + v.stockValue, 0),
+      totalInventoryValue: fromMinorUnits(
+        allViews.reduce((acc, v) => acc + toMinorUnits(v.stockValue), 0),
+      ),
+      valuationMethod: 'WAC',
+      valuationLimitationNote:
+        'Valued using perpetual Weighted Average Cost across physical sellable units (Available + Reserved); initial pre-go-live stock uses baseline unit purchase price.',
       lowStockCount: allViews.filter((v) => v.stockStatus === 'low_stock').length,
       outOfStockCount: allViews.filter((v) => v.stockStatus === 'out_of_stock').length,
       expiringBatchesCount: expiringCount,
@@ -1931,7 +2006,8 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
       locationPath: location?.fullPath,
       movementType: body.reason === 'Damaged goods' ? 'Damage' : 'Adjustment',
       quantityDelta: delta,
-      quantityAfter: stockRecord.availableQuantity,
+      quantityAfter:
+        stockRecord.availableQuantity + stockRecord.reservedQuantity + stockRecord.damagedQuantity,
       performedByName: user.fullName,
       notes: `${body.reason}${body.notes ? ` — ${body.notes}` : ''}`,
       createdAt: nowIso,
@@ -1949,6 +2025,7 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
         productName: product.name,
         warehouseName: warehouse.name,
         quantityDelta: delta,
+        damagedDelta: Number(body.damagedDelta ?? 0),
         adjustmentDate: nowIso.slice(0, 10),
         reason: body.reason,
       },
@@ -2192,7 +2269,8 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
           locationPath: transfer.destinationLocationPath,
           movementType: 'Transfer In',
           quantityDelta: transfer.quantity,
-          quantityAfter: dstStock.availableQuantity,
+          quantityAfter:
+            dstStock.availableQuantity + dstStock.reservedQuantity + dstStock.damagedQuantity,
           performedByName: user.fullName,
           notes: `Received from ${transfer.sourceWarehouseName} (${transfer.transferNumber}).`,
           createdAt: nowIso,
@@ -2212,7 +2290,8 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
           locationPath: transfer.sourceLocationPath,
           movementType: 'Transfer Out',
           quantityDelta: -transfer.quantity,
-          quantityAfter: srcStock.availableQuantity,
+          quantityAfter:
+            srcStock.availableQuantity + srcStock.reservedQuantity + srcStock.damagedQuantity,
           performedByName: user.fullName,
           notes: `Dispatched to ${transfer.destinationWarehouseName} (${transfer.transferNumber}).`,
           createdAt: nowIso,

@@ -78,6 +78,10 @@ export const billingService = {
     );
   },
 
+  async cancelPurchaseBill(tenantId: string, billId: string): Promise<PurchaseBill> {
+    return apiPost<PurchaseBill>(API_ENDPOINTS.purchasing.billAction(tenantId, billId, 'cancel'), {});
+  },
+
   async recordBillPayment(
     tenantId: string,
     billId: string,

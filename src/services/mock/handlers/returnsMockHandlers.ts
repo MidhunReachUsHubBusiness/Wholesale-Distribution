@@ -14,6 +14,7 @@ import { getMockDb } from '../mockDb';
 import type { Phase2HandlerContext } from '../phase2Handlers';
 import {
   deductPurchaseReturnFromInventory,
+  getStockAvailability,
   postSalesReturnToInventory,
 } from '../phase3InventoryOps';
 import {
@@ -79,6 +80,16 @@ export function handleReturnsMockRoute(
         if (qty === 0) continue;
         const prod = db.products.find((p) => p.id === reqLine.productId && p.tenantId === tenantId);
         if (!prod) throw makeError(config, 404, 'PRODUCT_NOT_FOUND', 'Returned product not found.');
+        const tenantObj = db.tenants.find((t) => t.id === tenantId);
+        const regime = tenantObj?.registration.taxRegistrationType ?? 'Regular GST';
+        if (regime !== 'Regular GST' && Number(reqLine.gstRate || 0) > 0) {
+          throw makeError(
+            config,
+            400,
+            'TAX_REGIME_GST_DISALLOWED',
+            `Tenant registration "${regime}" cannot issue sales return GST credits.`,
+          );
+        }
 
         const soItem = so.items.find((i) => i.productId === prod.id && (i.variantId ?? null) === (reqLine.variantId ?? null));
         if (!soItem) {
@@ -199,6 +210,11 @@ export function handleReturnsMockRoute(
     if (action === 'inspect-process') {
       requireTenantMembership(config, user, tenantId!, 'returns.inspect');
       requireTenantMembership(config, user, tenantId!, 'returns.process');
+      const body = parseBody<InspectAndProcessSalesReturnPayload>(config.data);
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:sr_inspect:${srId}:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       if (sr.stockPosted || ['completed', 'rejected', 'cancelled'].includes(sr.status)) {
         throw makeError(
           config,
@@ -211,7 +227,7 @@ export function handleReturnsMockRoute(
         throw makeError(config, 400, 'RETURN_NOT_APPROVED', 'Sales return must be approved before inspection.');
       }
 
-      const body = parseBody<InspectAndProcessSalesReturnPayload>(config.data);
+      // Pre-validate fiscal period and return lines BEFORE mutating inventory or GL
       try {
         assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, sr.returnDate || nowIso.slice(0, 10)));
       } catch (err) {
@@ -220,10 +236,13 @@ export function handleReturnsMockRoute(
         }
         throw err;
       }
-
       for (const reqItem of body.items) {
         const srItem = sr.items.find((i) => i.id === reqItem.itemId);
         if (!srItem) throw makeError(config, 404, 'RETURN_ITEM_NOT_FOUND', 'Return item line not found.');
+      }
+
+      for (const reqItem of body.items) {
+        const srItem = sr.items.find((i) => i.id === reqItem.itemId)!;
         srItem.inspectionCondition = reqItem.inspectionCondition;
         srItem.disposition = reqItem.disposition;
         srItem.inspectionNotes = reqItem.inspectionNotes?.trim() || undefined;
@@ -305,16 +324,23 @@ export function handleReturnsMockRoute(
           sr.creditNoteNumber = creditNote.creditNoteNumber;
 
           if (sr.invoiceId) {
-            const inv = db.salesInvoices.find((i) => i.id === sr.invoiceId);
+            const inv = db.salesInvoices.find((i) => i.id === sr.invoiceId && i.tenantId === tenantId);
             if (inv && inv.status !== 'cancelled') {
-              inv.creditedAmount = roundMoney(inv.creditedAmount + creditNote.grandTotal);
+              const applied = Math.min(roundMoney(inv.outstandingAmount), roundMoney(creditNote.grandTotal));
+              const unapplied = roundMoney(creditNote.grandTotal - applied);
+              inv.creditedAmount = roundMoney(inv.creditedAmount + applied);
               inv.outstandingAmount = Math.max(
                 0,
                 roundMoney(inv.grandTotal - inv.paidAmount - inv.creditedAmount),
               );
               if (inv.outstandingAmount === 0 && inv.paidAmount === 0) inv.status = 'credited';
-              creditNote.status = 'applied';
+              creditNote.appliedAmount = applied;
+              creditNote.unappliedAmount = unapplied;
+              creditNote.status = applied > 0 && unapplied === 0 ? 'applied' : 'issued';
             }
+          } else {
+            creditNote.appliedAmount = 0;
+            creditNote.unappliedAmount = creditNote.grandTotal;
           }
         }
       }
@@ -327,7 +353,11 @@ export function handleReturnsMockRoute(
       }
       syncPartySubledgerBalances(db, tenantId!);
 
-      return { matched: true, data: { salesReturn: sr, creditNote } };
+      const result = { salesReturn: sr, creditNote };
+      if (body.idempotencyKey) {
+        db.processedIdempotencyKeys[`${tenantId}:sr_inspect:${srId}:${body.idempotencyKey}`] = result;
+      }
+      return { matched: true, data: result };
     }
 
     if (action === 'create-replacement') {
@@ -340,34 +370,44 @@ export function handleReturnsMockRoute(
           'Return must be approved/completed and not already have a replacement order.',
         );
       }
-      const origOrder = db.salesOrders.find((o) => o.id === sr.salesOrderId);
+      const origOrder = db.salesOrders.find((o) => o.id === sr.salesOrderId && o.tenantId === tenantId);
       const body = parseBody<{ warehouseId?: string; notes?: string }>(config.data ?? {});
       const targetWhId = body.warehouseId || sr.warehouseId;
       const wh = db.warehouses.find((w) => w.id === targetWhId && w.tenantId === tenantId);
       if (!wh) throw makeError(config, 404, 'WAREHOUSE_NOT_FOUND', 'Warehouse not found.');
 
-      const repOrder = createSalesOrderFromPayload(
-        db,
-        tenantId!,
-        user.fullName,
-        {
-          customerId: sr.customerId,
-          warehouseId: targetWhId,
-          orderDate: nowIso.slice(0, 10),
-          paymentTerms: origOrder?.paymentTerms ?? 'Immediate',
-          notes: `Replacement shipment for Sales Return ${sr.returnNumber}. ${body.notes ?? ''}`.trim(),
-          approveCreditOverride: true,
-          items: sr.items.map((item) => ({
-            productId: item.productId,
-            variantId: item.variantId,
-            quantity: item.returnedQuantity,
-            unitPrice: item.unitPrice,
-            discountPercent: 0,
-            gstRate: item.gstRate,
-          })),
-        },
-        true,
-      );
+      let repOrder;
+      try {
+        repOrder = createSalesOrderFromPayload(
+          db,
+          tenantId!,
+          user.fullName,
+          {
+            customerId: sr.customerId,
+            warehouseId: targetWhId,
+            orderDate: nowIso.slice(0, 10),
+            paymentTerms: origOrder?.paymentTerms ?? 'Immediate',
+            notes: `Zero-charge replacement shipment for Sales Return ${sr.returnNumber}. ${body.notes ?? ''}`.trim(),
+            approveCreditOverride: true,
+            items: sr.items.map((item) => ({
+              productId: item.productId,
+              variantId: item.variantId,
+              quantity: item.returnedQuantity,
+              unitPrice: 0,
+              discountPercent: 0,
+              gstRate: 0,
+            })),
+          },
+          true,
+        );
+      } catch (err) {
+        throw makeError(
+          config,
+          400,
+          'REPLACEMENT_ORDER_FAILED',
+          err instanceof Error ? err.message : 'Could not build replacement order.',
+        );
+      }
       repOrder.isReplacementOrder = true;
       repOrder.sourceReturnId = sr.id;
 
@@ -555,6 +595,11 @@ export function handleReturnsMockRoute(
 
     if (action === 'dispatch' || action === 'complete') {
       requireTenantMembership(config, user, tenantId!, 'returns.process');
+      const body = parseBody<{ idempotencyKey?: string }>(config.data ?? {});
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:prn_dispatch:${prnId}:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       if (prn.stockDeducted && action === 'dispatch') {
         throw makeError(config, 409, 'ALREADY_DEDUCTED', 'Purchase return stock was already deducted.');
       }
@@ -572,6 +617,26 @@ export function handleReturnsMockRoute(
             throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
           }
           throw err;
+        }
+
+        // Pre-validate ALL line stock availability BEFORE mutating inventory
+        for (const item of prn.items) {
+          const avail = getStockAvailability(
+            db,
+            tenantId!,
+            item.productId,
+            prn.warehouseId,
+            item.variantId,
+          );
+          const pool = item.deductFrom === 'damaged' ? avail.damagedQuantity : avail.availableQuantity;
+          if (pool < item.returnQuantity) {
+            throw makeError(
+              config,
+              400,
+              'RETURN_STOCK_DEDUCT_ERROR',
+              `${item.productName}: ${item.deductFrom} stock (${pool}) is less than return quantity (${item.returnQuantity}).`,
+            );
+          }
         }
 
         for (const item of prn.items) {
@@ -640,16 +705,23 @@ export function handleReturnsMockRoute(
         prn.debitNoteNumber = debitNote.debitNoteNumber;
 
         if (prn.purchaseBillId) {
-          const bill = db.purchaseBills.find((b) => b.id === prn.purchaseBillId);
+          const bill = db.purchaseBills.find((b) => b.id === prn.purchaseBillId && b.tenantId === tenantId);
           if (bill && bill.status !== 'cancelled') {
-            bill.debitedAmount = roundMoney(bill.debitedAmount + debitNote.grandTotal);
+            const applied = Math.min(roundMoney(bill.outstandingAmount), roundMoney(debitNote.grandTotal));
+            const unapplied = roundMoney(debitNote.grandTotal - applied);
+            bill.debitedAmount = roundMoney(bill.debitedAmount + applied);
             bill.outstandingAmount = Math.max(
               0,
               roundMoney(bill.grandTotal - bill.paidAmount - bill.debitedAmount),
             );
             if (bill.outstandingAmount === 0) bill.status = 'paid';
-            debitNote.status = 'applied';
+            debitNote.appliedAmount = applied;
+            debitNote.unappliedAmount = unapplied;
+            debitNote.status = applied > 0 && unapplied === 0 ? 'applied' : 'issued';
           }
+        } else {
+          debitNote.appliedAmount = 0;
+          debitNote.unappliedAmount = debitNote.grandTotal;
         }
         postPurchaseReturnAccounting(db, tenantId!, prn, debitNote, user.fullName);
         syncPartySubledgerBalances(db, tenantId!);
@@ -657,7 +729,11 @@ export function handleReturnsMockRoute(
 
       prn.status = action === 'complete' ? 'completed' : 'dispatched_to_supplier';
       prn.updatedAt = nowIso;
-      return { matched: true, data: { purchaseReturn: prn, debitNote } };
+      const result = { purchaseReturn: prn, debitNote };
+      if (body.idempotencyKey) {
+        db.processedIdempotencyKeys[`${tenantId}:prn_dispatch:${prnId}:${body.idempotencyKey}`] = result;
+      }
+      return { matched: true, data: result };
     }
 
     if (action === 'cancel') {

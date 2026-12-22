@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { CreditCard, Plus, Receipt } from 'lucide-react';
+import { CreditCard, Plus, Receipt, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppDispatch, useAppSelector } from '@/app/store/hooks';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Checkbox } from '@/components/ui/Checkbox';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FormField } from '@/components/ui/FormField';
 import { Input } from '@/components/ui/Input';
@@ -24,6 +25,7 @@ import type {
   PurchaseBill,
   PurchaseBillStatus,
 } from '@/features/billing/types/billing';
+import { fetchBankAccounts } from '@/features/finance/slice/financeSlice';
 import { usePermission } from '@/features/permissions/hooks/usePermission';
 import { fetchGrns, fetchPurchaseOrders } from '@/features/purchasing/slice/purchasingSlice';
 import { useTenant } from '@/features/tenants/hooks/useTenant';
@@ -46,10 +48,12 @@ export const PurchaseBillsPage: React.FC = () => {
 
   const { purchaseBills, loading, error } = useAppSelector((s) => s.billing);
   const { orders, grns } = useAppSelector((s) => s.purchasing);
+  const bankAccounts = useAppSelector((s) => s.finance.bankAccounts);
 
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState('all');
   const [acting, setActing] = React.useState(false);
+  const [cancelTarget, setCancelTarget] = React.useState<PurchaseBill | null>(null);
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [purchaseOrderId, setPurchaseOrderId] = React.useState('');
@@ -63,9 +67,11 @@ export const PurchaseBillsPage: React.FC = () => {
   const [payTarget, setPayTarget] = React.useState<PurchaseBill | null>(null);
   const [payAmount, setPayAmount] = React.useState(0);
   const [payMethod, setPayMethod] = React.useState<PaymentMethod>('Bank Transfer');
+  const [paymentAccountId, setPaymentAccountId] = React.useState('');
   const [payDate, setPayDate] = React.useState('2026-12-22');
   const [payRef, setPayRef] = React.useState('');
   const [payNotes, setPayNotes] = React.useState('');
+  const [payIdempKey, setPayIdempKey] = React.useState('');
 
   const loadAll = React.useCallback(() => {
     if (!activeTenantId) return;
@@ -74,7 +80,22 @@ export const PurchaseBillsPage: React.FC = () => {
     );
     void dispatch(fetchPurchaseOrders({ tenantId: activeTenantId, params: { pageSize: 50 } }));
     void dispatch(fetchGrns({ tenantId: activeTenantId }));
+    void dispatch(fetchBankAccounts(activeTenantId));
   }, [activeTenantId, search, statusFilter, dispatch]);
+
+  const activeBankAccounts = React.useMemo(
+    () => bankAccounts.filter((b) => b.status === 'active'),
+    [bankAccounts],
+  );
+
+  React.useEffect(() => {
+    const preferredKind = payMethod === 'Cash' ? 'cash' : 'bank';
+    const match =
+      activeBankAccounts.find((b) => b.accountKind === preferredKind && b.isDefault) ??
+      activeBankAccounts.find((b) => b.accountKind === preferredKind) ??
+      activeBankAccounts[0];
+    if (match) setPaymentAccountId(match.id);
+  }, [payMethod, activeBankAccounts, payTarget]);
 
   React.useEffect(() => {
     loadAll();
@@ -149,8 +170,10 @@ export const PurchaseBillsPage: React.FC = () => {
         amount: Number(payAmount),
         paymentDate: payDate,
         paymentMethod: payMethod,
+        paymentAccountId: paymentAccountId || undefined,
         paymentReference: payRef,
         notes: payNotes,
+        idempotencyKey: payIdempKey || undefined,
       });
       toast.success(`Supplier payment ${res.payment.paymentReference} posted.`);
       setPayTarget(null);
@@ -159,6 +182,21 @@ export const PurchaseBillsPage: React.FC = () => {
       loadAll();
     } catch (err) {
       toast.error((err as ApiError).message || 'Payment failed');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleCancelBill = async () => {
+    if (!activeTenantId || !cancelTarget) return;
+    setActing(true);
+    try {
+      const updated = await billingService.cancelPurchaseBill(activeTenantId, cancelTarget.id);
+      toast.success(`Purchase Bill ${updated.billNumber} cancelled and GL entry reversed.`);
+      setCancelTarget(null);
+      loadAll();
+    } catch (err) {
+      toast.error((err as ApiError).message || 'Could not cancel purchase bill');
     } finally {
       setActing(false);
     }
@@ -225,24 +263,41 @@ export const PurchaseBillsPage: React.FC = () => {
       key: 'actions',
       header: 'Actions',
       className: 'text-right',
-      cell: (b) =>
-        b.outstandingAmount > 0 &&
-        b.status !== 'cancelled' &&
-        can('purchases.record_payments') ? (
-          <Button
-            size="xs"
-            variant="outline"
-            leftIcon={<CreditCard className="h-3.5 w-3.5" />}
-            onClick={() => {
-              setPayTarget(b);
-              setPayAmount(b.outstandingAmount);
-            }}
-          >
-            Pay Supplier
-          </Button>
-        ) : (
-          <span className="text-xs text-slate-400">Settled</span>
-        ),
+      cell: (b) => (
+        <div className="flex items-center justify-end gap-1">
+          {b.outstandingAmount > 0 && b.status !== 'cancelled' && can('purchases.record_payments') ? (
+            <Button
+              size="xs"
+              variant="outline"
+              leftIcon={<CreditCard className="h-3.5 w-3.5" />}
+              onClick={() => {
+                setPayTarget(b);
+                setPayAmount(b.outstandingAmount);
+                setPayIdempKey(`bill-pay-${b.id}-${Date.now()}`);
+              }}
+            >
+              Pay Supplier
+            </Button>
+          ) : (
+            <span className="text-xs text-slate-400 capitalize mr-1">
+              {b.status === 'cancelled' ? 'Cancelled' : 'Settled'}
+            </span>
+          )}
+          {b.paidAmount === 0 &&
+            b.debitedAmount === 0 &&
+            b.status !== 'cancelled' &&
+            can('purchases.manage_bills') && (
+              <Button
+                size="xs"
+                variant="ghost"
+                title="Cancel & Reverse Purchase Bill"
+                onClick={() => setCancelTarget(b)}
+              >
+                <XCircle className="h-3.5 w-3.5 text-rose-500" />
+              </Button>
+            )}
+        </div>
+      ),
     },
   ];
 
@@ -291,6 +346,7 @@ export const PurchaseBillsPage: React.FC = () => {
                 { value: 'recorded', label: 'Recorded' },
                 { value: 'partially_paid', label: 'Partially Paid' },
                 { value: 'paid', label: 'Paid' },
+                { value: 'cancelled', label: 'Cancelled' },
               ]}
             />
           </div>
@@ -449,6 +505,16 @@ export const PurchaseBillsPage: React.FC = () => {
               ]}
             />
           </FormField>
+          <FormField label="Disbursement Cash / Bank Account" required>
+            <Select
+              value={paymentAccountId}
+              onChange={(e) => setPaymentAccountId(e.target.value)}
+              options={activeBankAccounts.map((b) => ({
+                value: b.id,
+                label: `${b.accountName} (${b.glAccountCode})`,
+              }))}
+            />
+          </FormField>
           <FormField label="Payment Date" required>
             <Input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} />
           </FormField>
@@ -464,6 +530,20 @@ export const PurchaseBillsPage: React.FC = () => {
           </FormField>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(cancelTarget)}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={handleCancelBill}
+        loading={acting}
+        title="Cancel & Reverse Purchase Bill?"
+        description={
+          cancelTarget
+            ? `Cancelling ${cancelTarget.billNumber} posts a balanced reversal journal for the recorded AP/GRN clearing entry and releases linked GRNs for re-billing.`
+            : ''
+        }
+        confirmLabel="Reverse & Cancel Bill"
+      />
     </div>
   );
 };

@@ -36,6 +36,7 @@ export interface Phase4DatabaseSlice {
   bankStatementLines: BankStatementLine[];
   expenseVouchers: ExpenseVoucher[];
   wacByInventoryKey: Record<string, MoneyMinor>;
+  processedIdempotencyKeys: Record<string, unknown>;
 }
 
 interface CoaTemplate {
@@ -254,6 +255,7 @@ export function createEmptyPhase4Slice(): Phase4DatabaseSlice {
     bankStatementLines: [],
     expenseVouchers: [],
     wacByInventoryKey: {},
+    processedIdempotencyKeys: {},
   };
 }
 

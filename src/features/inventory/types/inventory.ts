@@ -25,8 +25,12 @@ export interface InventoryStockView extends InventoryStock {
   reorderLevel: number;
   minStockLevel: number;
   unitCost: number;
+  /** Physical sellable quantity (available + reserved) used in perpetual WAC valuation */
+  sellableQuantity: number;
   /** Derived: availableQuantity + reservedQuantity + damagedQuantity */
   totalQuantity: number;
+  valuationMethod: 'WAC';
+  valuationNote?: string;
   stockValue: number;
   stockStatus: StockStatus;
 }
@@ -35,6 +39,8 @@ export interface InventorySummaryMetrics {
   totalTrackedProducts: number;
   totalStockQuantity: number;
   totalInventoryValue: number;
+  valuationMethod: 'WAC';
+  valuationLimitationNote: string;
   lowStockCount: number;
   outOfStockCount: number;
   expiringBatchesCount: number;

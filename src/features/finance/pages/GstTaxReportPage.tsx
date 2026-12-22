@@ -125,14 +125,29 @@ export const GstTaxReportPage: React.FC = () => {
       />
 
       <AlertBanner
-        variant="info"
-        title="Statutory Compliance Notice"
-        message="This GST summary reflects internal accounting registers for reconciliation. Final GSTR-1 / GSTR-3B return validation and statutory e-invoicing occur on the Django backend."
+        variant={report?.tenantTaxType === 'VAT / International' ? 'warning' : 'info'}
+        title={
+          report?.tenantTaxType === 'VAT / International'
+            ? 'Tax Regime Deferred (VAT / International)'
+            : 'Tax Regime & Statutory Compliance Notice'
+        }
+        message={
+          report
+            ? `${report.regimeNote} Final GSTR-1 / GSTR-3B return validation and statutory e-invoicing occur on the Django backend.`
+            : 'This GST summary reflects internal accounting registers for reconciliation. Final statutory return validation occurs on the Django backend.'
+        }
       />
 
       {error && <AlertBanner variant="danger" title="Error loading GST report" message={error} />}
 
-      <Card>
+      {report?.tenantTaxType === 'VAT / International' ? (
+        <EmptyState
+          title="Indian GST Registers Disabled for VAT / International Tenants"
+          description={report.regimeNote}
+        />
+      ) : (
+        <>
+          <Card>
         <CardContent className="flex flex-wrap items-center gap-3 p-4">
           <Input
             type="date"
@@ -202,6 +217,8 @@ export const GstTaxReportPage: React.FC = () => {
           </Card>
         </>
       ) : null}
+        </>
+      )}
     </div>
   );
 };

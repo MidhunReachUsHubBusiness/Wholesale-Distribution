@@ -228,6 +228,7 @@ export interface CreateSalesOrderPayload {
   confirmImmediately?: boolean;
   approveCreditOverride?: boolean;
   notes?: string;
+  idempotencyKey?: string;
   items: Array<{
     productId: string;
     variantId?: string | null;

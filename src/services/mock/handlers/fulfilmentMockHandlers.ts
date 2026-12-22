@@ -540,6 +540,11 @@ export function handleFulfilmentMockRoute(
 
     if (action === 'dispatch') {
       requireTenantMembership(config, user, tenantId!, 'fulfilment.dispatch_orders');
+      const body = parseBody<{ idempotencyKey?: string }>(config.data ?? {});
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:dispatch:${dispatchId}:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       if (dsp.stockDeducted || ['dispatched', 'in_transit', 'delivered', 'cancelled'].includes(dsp.status)) {
         throw makeError(
           config,
@@ -566,6 +571,25 @@ export function handleFulfilmentMockRoute(
           throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
         }
         throw err;
+      }
+
+      // Pre-validate reserved stock for ALL items before mutating inventory atomically
+      for (const item of dsp.items) {
+        const avail = getStockAvailability(
+          db,
+          tenantId!,
+          item.productId,
+          dsp.warehouseId,
+          item.variantId,
+        );
+        if (avail.reservedQuantity < item.dispatchQuantity) {
+          throw makeError(
+            config,
+            400,
+            'RESERVED_STOCK_MISMATCH',
+            `${item.productName}: reserved stock (${avail.reservedQuantity}) is below dispatch quantity (${item.dispatchQuantity}).`,
+          );
+        }
       }
 
       for (const item of dsp.items) {
@@ -598,6 +622,9 @@ export function handleFulfilmentMockRoute(
       dsp.updatedAt = nowIso;
 
       postDispatchCogsJournal(db, tenantId!, dsp, user.fullName, Boolean(so?.isReplacementOrder));
+      if (body.idempotencyKey) {
+        db.processedIdempotencyKeys[`${tenantId}:dispatch:${dispatchId}:${body.idempotencyKey}`] = dsp;
+      }
 
       if (so) {
         so.reservedQuantity = so.items.reduce((sum, i) => sum + i.reservedQuantity, 0);

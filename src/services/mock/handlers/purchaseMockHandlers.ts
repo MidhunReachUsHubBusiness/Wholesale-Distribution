@@ -826,6 +826,10 @@ export function handlePurchaseMockRoute(
     if (method === 'POST') {
       requireTenantMembership(config, user, tenantId, 'purchases.receive_goods');
       const body = parseBody<CreateGrnPayload>(config.data);
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:grn:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       const po = db.purchaseOrders.find((p) => p.id === body.purchaseOrderId && p.tenantId === tenantId);
       if (!po) throw makeError(config, 404, 'PO_NOT_FOUND', 'Purchase order not found.');
 
@@ -1011,6 +1015,9 @@ export function handlePurchaseMockRoute(
 
       db.grns.unshift(createdGrn);
       postGrnReceiptJournal(db, tenantId, createdGrn, user.fullName);
+      if (body.idempotencyKey) {
+        db.processedIdempotencyKeys[`${tenantId}:grn:${body.idempotencyKey}`] = createdGrn;
+      }
       return { matched: true, data: createdGrn };
     }
   }

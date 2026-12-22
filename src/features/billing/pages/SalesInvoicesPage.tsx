@@ -27,6 +27,7 @@ import type {
   SalesInvoice,
 } from '@/features/billing/types/billing';
 import { fetchCustomers } from '@/features/customers/slice/customerSlice';
+import { fetchBankAccounts } from '@/features/finance/slice/financeSlice';
 import { usePermission } from '@/features/permissions/hooks/usePermission';
 import { fetchSalesOrders } from '@/features/sales/slice/salesSlice';
 import { useTenant } from '@/features/tenants/hooks/useTenant';
@@ -53,6 +54,7 @@ export const SalesInvoicesPage: React.FC = () => {
     useAppSelector((s) => s.billing);
   const customers = useAppSelector((s) => s.customers.items);
   const orders = useAppSelector((s) => s.sales.orders);
+  const bankAccounts = useAppSelector((s) => s.finance.bankAccounts);
 
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState('all');
@@ -72,9 +74,11 @@ export const SalesInvoicesPage: React.FC = () => {
   const [payTarget, setPayTarget] = React.useState<SalesInvoice | null>(null);
   const [payAmount, setPayAmount] = React.useState(0);
   const [payMethod, setPayMethod] = React.useState<PaymentMethod>('Bank Transfer');
+  const [paymentAccountId, setPaymentAccountId] = React.useState('');
   const [payDate, setPayDate] = React.useState('2026-12-22');
   const [payRef, setPayRef] = React.useState('');
   const [payNotes, setPayNotes] = React.useState('');
+  const [payIdempKey, setPayIdempKey] = React.useState('');
 
   // Print
   const [printDoc, setPrintDoc] = React.useState<PrintableDocumentData | null>(null);
@@ -89,7 +93,22 @@ export const SalesInvoicesPage: React.FC = () => {
     );
     void dispatch(fetchSalesOrders({ tenantId: activeTenantId, params: { pageSize: 50 } }));
     void dispatch(fetchCustomers({ tenantId: activeTenantId, params: { pageSize: 50 } }));
+    void dispatch(fetchBankAccounts(activeTenantId));
   }, [activeTenantId, search, statusFilter, customerId, page, dispatch]);
+
+  const activeBankAccounts = React.useMemo(
+    () => bankAccounts.filter((b) => b.status === 'active'),
+    [bankAccounts],
+  );
+
+  React.useEffect(() => {
+    const preferredKind = payMethod === 'Cash' ? 'cash' : 'bank';
+    const match =
+      activeBankAccounts.find((b) => b.accountKind === preferredKind && b.isDefault) ??
+      activeBankAccounts.find((b) => b.accountKind === preferredKind) ??
+      activeBankAccounts[0];
+    if (match) setPaymentAccountId(match.id);
+  }, [payMethod, activeBankAccounts, payTarget]);
 
   React.useEffect(() => {
     loadAll();
@@ -170,8 +189,10 @@ export const SalesInvoicesPage: React.FC = () => {
         amount: Number(payAmount),
         paymentDate: payDate,
         paymentMethod: payMethod,
+        paymentAccountId: paymentAccountId || undefined,
         paymentReference: payRef,
         notes: payNotes,
+        idempotencyKey: payIdempKey || undefined,
       });
       toast.success(
         `Payment ${res.payment.paymentReference} recorded (${formatCurrency(res.payment.amount, currency)}).`,
@@ -334,6 +355,7 @@ export const SalesInvoicesPage: React.FC = () => {
                 onClick={() => {
                   setPayTarget(inv);
                   setPayAmount(inv.outstandingAmount);
+                  setPayIdempKey(`inv-pay-${inv.id}-${Date.now()}`);
                 }}
               >
                 Record Pay
@@ -592,6 +614,16 @@ export const SalesInvoicesPage: React.FC = () => {
                 { value: 'Card', label: 'Card' },
                 { value: 'Other', label: 'Other' },
               ]}
+            />
+          </FormField>
+          <FormField label="Deposit Cash / Bank Account" required>
+            <Select
+              value={paymentAccountId}
+              onChange={(e) => setPaymentAccountId(e.target.value)}
+              options={activeBankAccounts.map((b) => ({
+                value: b.id,
+                label: `${b.accountName} (${b.glAccountCode})`,
+              }))}
             />
           </FormField>
           <FormField label="Payment Date" required>

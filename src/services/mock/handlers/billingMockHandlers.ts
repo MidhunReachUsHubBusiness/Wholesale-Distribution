@@ -77,6 +77,10 @@ export function handleBillingMockRoute(
     if (method === 'POST') {
       requireTenantMembership(config, user, tenantId, 'sales.manage_invoices');
       const body = parseBody<CreateSalesInvoicePayload>(config.data);
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:invoice_create:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       const so = db.salesOrders.find((o) => o.id === body.salesOrderId && o.tenantId === tenantId);
       if (!so) throw makeError(config, 404, 'ORDER_NOT_FOUND', 'Sales order not found.');
       if (so.isReplacementOrder) {
@@ -175,6 +179,17 @@ export function handleBillingMockRoute(
         })),
       });
 
+      const tenantObj = db.tenants.find((t) => t.id === tenantId);
+      const regime = tenantObj?.registration.taxRegistrationType ?? 'Regular GST';
+      if (regime !== 'Regular GST' && gstSummary.taxTotal > 0) {
+        throw makeError(
+          config,
+          400,
+          'TAX_REGIME_GST_DISALLOWED',
+          `Tenant registration "${regime}" cannot charge Indian GST (${gstSummary.taxTotal}) on sales invoices.`,
+        );
+      }
+
       const invItems: InvoiceLineItem[] = selectedLines.map(({ soItem, qty }, idx) => {
         const calc = gstSummary.lines[idx]!;
         soItem.invoicedQuantity += qty;
@@ -261,10 +276,28 @@ export function handleBillingMockRoute(
       });
       so.updatedAt = nowIso;
 
+      try {
+        if (body.issueImmediately) {
+          postSalesInvoiceJournal(db, tenantId, created, user.fullName);
+        }
+      } catch (err) {
+        for (const item of created.items) {
+          const si = so.items.find((x) => x.id === item.salesOrderItemId);
+          if (si) si.invoicedQuantity = Math.max(0, si.invoicedQuantity - item.quantity);
+        }
+        so.invoicedQuantity = so.items.reduce((sum, i) => sum + i.invoicedQuantity, 0);
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
+      }
+
       db.salesInvoices.unshift(created);
       if (body.issueImmediately) {
-        postSalesInvoiceJournal(db, tenantId, created, user.fullName);
         syncPartySubledgerBalances(db, tenantId);
+      }
+      if (body.idempotencyKey) {
+        db.processedIdempotencyKeys[`${tenantId}:invoice_create:${body.idempotencyKey}`] = created;
       }
       return { matched: true, data: created };
     }
@@ -298,6 +331,11 @@ export function handleBillingMockRoute(
 
     if (action === 'issue') {
       requireTenantMembership(config, user, tenantId!, 'sales.manage_invoices');
+      const body = parseBody<{ idempotencyKey?: string }>(config.data ?? {});
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:invoice_issue:${invId}:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       if (invoice.status !== 'draft') {
         throw makeError(config, 400, 'INVALID_TRANSITION', 'Only draft invoices can be issued.');
       }
@@ -308,8 +346,13 @@ export function handleBillingMockRoute(
         invoice.updatedAt = nowIso;
         postSalesInvoiceJournal(db, tenantId!, invoice, user.fullName);
         syncPartySubledgerBalances(db, tenantId!);
+        if (body.idempotencyKey) {
+          db.processedIdempotencyKeys[`${tenantId}:invoice_issue:${invId}:${body.idempotencyKey}`] = invoice;
+        }
         return { matched: true, data: invoice };
       } catch (err) {
+        invoice.status = 'draft';
+        invoice.issuedAt = undefined;
         if (err instanceof AccountingDomainError) {
           throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
         }
@@ -362,12 +405,24 @@ export function handleBillingMockRoute(
       invoice.status = 'cancelled';
       invoice.outstandingAmount = 0;
       invoice.updatedAt = nowIso;
+      for (const dsp of db.dispatches) {
+        if (dsp.tenantId === tenantId && dsp.invoiceId === invoice.id) {
+          dsp.invoiceId = undefined;
+          dsp.invoiceNumber = undefined;
+          dsp.invoiceStatus = undefined;
+        }
+      }
       syncPartySubledgerBalances(db, tenantId!);
       return { matched: true, data: invoice };
     }
 
     if (action === 'payments') {
       requireTenantMembership(config, user, tenantId!, 'sales.record_payments');
+      const body = parseBody<RecordPaymentPayload>(config.data);
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:inv_pay:${invId}:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       if (['draft', 'cancelled', 'paid'].includes(invoice.status)) {
         throw makeError(
           config,
@@ -376,7 +431,6 @@ export function handleBillingMockRoute(
           `Cannot record payment against invoice in status "${invoice.status}".`,
         );
       }
-      const body = parseBody<RecordPaymentPayload>(config.data);
       const amount = roundMoney(Number(body.amount));
       if (amount <= 0) {
         throw makeError(config, 400, 'INVALID_PAYMENT_AMOUNT', 'Payment amount must be greater than zero.');
@@ -388,6 +442,20 @@ export function handleBillingMockRoute(
           'OVERPAYMENT_BLOCKED',
           `Payment (${amount}) exceeds outstanding balance (${invoice.outstandingAmount}).`,
         );
+      }
+
+      if (body.paymentAccountId) {
+        const validAcc = db.cashBankAccounts.find(
+          (b) => b.id === body.paymentAccountId && b.tenantId === tenantId && b.status === 'active',
+        );
+        if (!validAcc) {
+          throw makeError(
+            config,
+            400,
+            'INVALID_PAYMENT_ACCOUNT',
+            'Selected cash/bank account does not belong to the active business or is inactive.',
+          );
+        }
       }
 
       const payDate = body.paymentDate || nowIso.slice(0, 10);
@@ -415,6 +483,7 @@ export function handleBillingMockRoute(
         paymentMethod: body.paymentMethod,
         paymentAccountId: body.paymentAccountId,
         notes: body.notes?.trim() || undefined,
+        idempotencyKey: body.idempotencyKey,
         recordedByName: user.fullName,
         createdAt: nowIso,
       };
@@ -452,7 +521,11 @@ export function handleBillingMockRoute(
         so.updatedAt = nowIso;
       }
 
-      return { matched: true, data: { invoice, payment } };
+      const result = { invoice, payment };
+      if (body.idempotencyKey) {
+        db.processedIdempotencyKeys[`${tenantId}:inv_pay:${invId}:${body.idempotencyKey}`] = result;
+      }
+      return { matched: true, data: result };
     }
   }
 
@@ -485,6 +558,10 @@ export function handleBillingMockRoute(
     if (method === 'POST') {
       requireTenantMembership(config, user, tenantId, 'purchases.manage_bills');
       const body = parseBody<CreatePurchaseBillPayload>(config.data);
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:bill_create:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       const po = db.purchaseOrders.find(
         (p) => p.id === body.purchaseOrderId && p.tenantId === tenantId,
       );
@@ -611,11 +688,67 @@ export function handleBillingMockRoute(
         createdAt: nowIso,
         updatedAt: nowIso,
       };
+      try {
+        postPurchaseBillJournal(db, tenantId, created, user.fullName);
+      } catch (err) {
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
+      }
       db.purchaseBills.unshift(created);
-      postPurchaseBillJournal(db, tenantId, created, user.fullName);
       syncPartySubledgerBalances(db, tenantId);
+      if (body.idempotencyKey) {
+        db.processedIdempotencyKeys[`${tenantId}:bill_create:${body.idempotencyKey}`] = created;
+      }
       return { matched: true, data: created };
     }
+  }
+
+  // Cancel / Reverse Purchase Bill (only when unpaid & undebited)
+  const billCancelMatch = path.match(/^\/tenants\/([^/]+)\/purchasing\/bills\/([^/]+)\/cancel\/$/);
+  if (billCancelMatch && method === 'POST') {
+    const [, tenantId, billId] = billCancelMatch;
+    const user = requireAuthUser(config);
+    requireTenantMembership(config, user, tenantId!, 'purchases.manage_bills');
+    const bill = db.purchaseBills.find((b) => b.id === billId && b.tenantId === tenantId);
+    if (!bill) throw makeError(config, 404, 'BILL_NOT_FOUND', 'Purchase bill not found.');
+    if (bill.paidAmount > 0 || bill.debitedAmount > 0 || bill.status === 'cancelled') {
+      throw makeError(
+        config,
+        400,
+        'CANNOT_CANCEL_PAID_BILL',
+        'Purchase bills with recorded payments or debit notes cannot be cancelled.',
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const postedJournal = db.journalEntries.find(
+      (j) => j.tenantId === tenantId && j.idempotencyKey === `purchase_bill:${bill.id}` && j.status === 'posted',
+    );
+    if (postedJournal) {
+      try {
+        reversePostedJournal(
+          db,
+          tenantId!,
+          postedJournal.id,
+          user.fullName,
+          nowIso.slice(0, 10),
+          `Purchase Bill ${bill.billNumber} cancelled`,
+        );
+      } catch (err) {
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
+      }
+    }
+
+    bill.status = 'cancelled';
+    bill.outstandingAmount = 0;
+    bill.updatedAt = nowIso;
+    syncPartySubledgerBalances(db, tenantId!);
+    return { matched: true, data: bill };
   }
 
   // Supplier Bill Payments
@@ -626,11 +759,15 @@ export function handleBillingMockRoute(
     requireTenantMembership(config, user, tenantId!, 'purchases.record_payments');
     const bill = db.purchaseBills.find((b) => b.id === billId && b.tenantId === tenantId);
     if (!bill) throw makeError(config, 404, 'BILL_NOT_FOUND', 'Purchase bill not found.');
+    const body = parseBody<RecordPaymentPayload>(config.data);
+    if (body.idempotencyKey) {
+      const cached = db.processedIdempotencyKeys[`${tenantId}:bill_pay:${billId}:${body.idempotencyKey}`];
+      if (cached) return { matched: true, data: cached };
+    }
     if (['cancelled', 'paid'].includes(bill.status)) {
       throw makeError(config, 400, 'BILL_NOT_PAYABLE', 'Bill is paid or cancelled.');
     }
 
-    const body = parseBody<RecordPaymentPayload>(config.data);
     const amount = roundMoney(Number(body.amount));
     if (amount <= 0) throw makeError(config, 400, 'INVALID_AMOUNT', 'Payment must exceed zero.');
     if (amount > roundMoney(bill.outstandingAmount)) {
@@ -640,6 +777,20 @@ export function handleBillingMockRoute(
         'OVERPAYMENT_BLOCKED',
         `Payment (${amount}) exceeds outstanding bill balance (${bill.outstandingAmount}).`,
       );
+    }
+
+    if (body.paymentAccountId) {
+      const validAcc = db.cashBankAccounts.find(
+        (b) => b.id === body.paymentAccountId && b.tenantId === tenantId && b.status === 'active',
+      );
+      if (!validAcc) {
+        throw makeError(
+          config,
+          400,
+          'INVALID_PAYMENT_ACCOUNT',
+          'Selected cash/bank account does not belong to the active business or is inactive.',
+        );
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -668,6 +819,7 @@ export function handleBillingMockRoute(
       paymentMethod: body.paymentMethod,
       paymentAccountId: body.paymentAccountId,
       notes: body.notes?.trim() || undefined,
+      idempotencyKey: body.idempotencyKey,
       recordedByName: user.fullName,
       createdAt: nowIso,
     };
@@ -690,7 +842,11 @@ export function handleBillingMockRoute(
     bill.updatedAt = nowIso;
     syncPartySubledgerBalances(db, tenantId!);
 
-    return { matched: true, data: { bill, payment } };
+    const result = { bill, payment };
+    if (body.idempotencyKey) {
+      db.processedIdempotencyKeys[`${tenantId}:bill_pay:${billId}:${body.idempotencyKey}`] = result;
+    }
+    return { matched: true, data: result };
   }
 
   // Payments History & Credit/Debit Notes

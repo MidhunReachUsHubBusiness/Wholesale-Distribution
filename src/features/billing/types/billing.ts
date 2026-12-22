@@ -79,6 +79,7 @@ export interface CreateSalesInvoicePayload {
   dueDate: string;
   issueImmediately?: boolean;
   notes?: string;
+  idempotencyKey?: string;
   items: Array<{
     salesOrderItemId: string;
     quantity: number;
@@ -146,6 +147,7 @@ export interface CreatePurchaseBillPayload {
   dueDate: string;
   additionalCharges?: number;
   notes?: string;
+  idempotencyKey?: string;
 }
 
 export interface PaymentRecord {
@@ -163,6 +165,7 @@ export interface PaymentRecord {
   paymentAccountId?: string;
   paymentAccountName?: string;
   notes?: string;
+  idempotencyKey?: string;
   recordedByName: string;
   createdAt: string;
 }
@@ -174,6 +177,7 @@ export interface RecordPaymentPayload {
   paymentAccountId?: string;
   paymentReference?: string;
   notes?: string;
+  idempotencyKey?: string;
 }
 
 export interface NoteLineItem {
@@ -205,6 +209,8 @@ export interface CreditNote {
   igstTotal: number;
   roundOff?: number;
   grandTotal: number;
+  appliedAmount?: number;
+  unappliedAmount?: number;
   status: 'draft' | 'issued' | 'applied';
   issueDate: string;
   notes?: string;
@@ -230,6 +236,8 @@ export interface DebitNote {
   igstTotal: number;
   roundOff?: number;
   grandTotal: number;
+  appliedAmount?: number;
+  unappliedAmount?: number;
   status: 'draft' | 'issued' | 'applied';
   issueDate: string;
   notes?: string;

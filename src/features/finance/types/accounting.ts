@@ -523,6 +523,8 @@ export interface GstTaxTransactionRow {
 export interface GstTaxReport {
   tenantTaxType: string;
   tenantGstin?: string;
+  gstSupported: boolean;
+  regimeNote: string;
   dateFrom: string;
   dateTo: string;
   currency: string;

@@ -16,6 +16,7 @@ import {
   releaseReservedStockForLine,
   reserveStockForOrderLine,
 } from '../phase3InventoryOps';
+import { syncPartySubledgerBalances } from '../phase4PostingEngine';
 import { nextDocumentNumber } from '../referenceNumbers';
 
 function paginateList<T>(items: T[], page = 1, pageSize = 10) {
@@ -351,6 +352,10 @@ export function handleSalesMockRoute(
       requireTenantMembership(config, user, tenantId, 'sales.create_order');
       const membership = requireTenantMembership(config, user, tenantId) as { permissions: string[] };
       const body = parseBody<CreateSalesOrderPayload>(config.data);
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:so_create:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       const canApproveDiscount = hasPermission(membership.permissions as never, 'sales.approve_discount');
       let order: SalesOrder;
       try {
@@ -368,6 +373,9 @@ export function handleSalesMockRoute(
       if (body.confirmImmediately) {
         requireTenantMembership(config, user, tenantId, 'sales.confirm_order');
         confirmOrderWithReservation(db, order, user.fullName, false, makeError, config);
+      }
+      if (body.idempotencyKey) {
+        db.processedIdempotencyKeys[`${tenantId}:so_create:${body.idempotencyKey}`] = order;
       }
 
       return { matched: true, data: order };
@@ -429,9 +437,15 @@ export function handleSalesMockRoute(
 
     if (action === 'confirm') {
       requireTenantMembership(config, user, tenantId!, 'sales.confirm_order');
-      const body = parseBody<{ allowPartialReservation?: boolean; approveCreditOverride?: boolean }>(
-        config.data ?? {},
-      );
+      const body = parseBody<{
+        allowPartialReservation?: boolean;
+        approveCreditOverride?: boolean;
+        idempotencyKey?: string;
+      }>(config.data ?? {});
+      if (body.idempotencyKey) {
+        const cached = db.processedIdempotencyKeys[`${tenantId}:so_confirm:${order.id}:${body.idempotencyKey}`];
+        if (cached) return { matched: true, data: cached };
+      }
       if (body.approveCreditOverride) {
         requireTenantMembership(config, user, tenantId!, 'sales.approve_discount');
         order.creditOverrideApproved = true;
@@ -456,6 +470,9 @@ export function handleSalesMockRoute(
         makeError,
         config,
       );
+      if (body.idempotencyKey) {
+        db.processedIdempotencyKeys[`${tenantId}:so_confirm:${order.id}:${body.idempotencyKey}`] = order;
+      }
       return { matched: true, data: order };
     }
 
@@ -547,6 +564,13 @@ function buildSalesDocumentCalculation(
     if (!product || product.status !== 'active') {
       throw new Error(`Product ${product?.name ?? raw.productId} is inactive or unavailable.`);
     }
+    const tenant = db.tenants.find((t) => t.id === tenantId);
+    const regime = tenant?.registration.taxRegistrationType ?? 'Regular GST';
+    if (regime !== 'Regular GST' && Number(raw.gstRate || 0) > 0) {
+      throw new Error(
+        `Tenant tax registration "${regime}" does not charge Indian GST. Set line GST rate to 0%.`,
+      );
+    }
     const variant = raw.variantId ? product.variants.find((v) => v.id === raw.variantId) : undefined;
     const netUnitPrice = roundMoney(Number(raw.unitPrice) * (1 - Number(raw.discountPercent || 0) / 100));
     if (netUnitPrice < product.minSellingPrice && !canOverrideFloor) {
@@ -608,6 +632,7 @@ export function createSalesOrderFromPayload(
   payload: CreateSalesOrderPayload,
   canOverrideFloor: boolean,
 ): SalesOrder {
+  syncPartySubledgerBalances(db, tenantId);
   const built = buildSalesDocumentCalculation(db, tenantId, payload, canOverrideFloor);
   const nowIso = new Date().toISOString();
   const salesExec = payload.salesExecutiveId
