@@ -2,8 +2,10 @@
 Authentication & user lifecycle services (registration, verification, tokens, reset).
 """
 
+from datetime import timedelta
+
 from django.conf import settings
-from django.core.mail import send_mail
+from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
@@ -11,6 +13,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from shared.exceptions import AppBaseException
 
+from .email import send_password_reset_email, send_verification_email
 from .models import EmailVerificationCode, PasswordResetToken, User, hash_secret_token
 
 
@@ -31,7 +34,7 @@ def issue_jwt_pair(user: User) -> tuple[str, str]:
 
 
 @transaction.atomic
-def register_user_account(data: dict) -> tuple[User, str]:
+def register_user_account(data: dict, *, require_verification: bool = True) -> tuple[User, str]:
     email = data['email'].strip().lower()
     if User.objects.filter(email__iexact=email).exists():
         raise AppBaseException(
@@ -46,20 +49,129 @@ def register_user_account(data: dict) -> tuple[User, str]:
         first_name=data['first_name'],
         last_name=data.get('last_name', ''),
         phone=data.get('phone', ''),
-        email_verified=False,
+        email_verified=not require_verification,
         is_active=True,
         status=User.Status.ACTIVE,
     )
-    _, raw_code = EmailVerificationCode.issue_for_user(user)
+    if not require_verification:
+        return user, ''
 
-    send_mail(
-        subject='Verify your Vantix Wholesale OS account',
-        message=f'Your email verification code is: {raw_code}',
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[user.email],
-        fail_silently=True,
+    ttl_minutes = int(getattr(settings, 'EMAIL_VERIFICATION_CODE_TTL_MINUTES', 15))
+    verification_record, raw_code = EmailVerificationCode.issue_for_user(user, ttl_minutes=ttl_minutes)
+    send_verification_email(
+        user=user,
+        raw_code=raw_code,
+        ttl_minutes=ttl_minutes,
+        expires_at=verification_record.expires_at,
     )
     return user, raw_code
+
+
+def _record_resend_rate_limit(
+    *,
+    cooldown_key: str,
+    hourly_key: str,
+    cooldown_seconds: int,
+) -> None:
+    if cooldown_seconds > 0:
+        cache.set(cooldown_key, True, timeout=cooldown_seconds)
+    if cache.add(hourly_key, 1, timeout=3600):
+        return
+    try:
+        cache.incr(hourly_key)
+    except ValueError:
+        cache.set(hourly_key, 1, timeout=3600)
+
+
+def resend_verification_code(*, email: str) -> None:
+    """
+    Re-issue and send a verification code for an unverified active user.
+
+    Applies both per-email cooldown and rolling hourly limits (via cache + DB) and
+    preserves prior codes if SMTP delivery fails. Unknown or already-verified emails
+    return silently to avoid account enumeration while still respecting cooldowns.
+    """
+    clean_email = email.strip().lower()
+    cooldown_seconds = int(getattr(settings, 'EMAIL_VERIFICATION_RESEND_COOLDOWN_SECONDS', 60))
+    max_per_hour = int(getattr(settings, 'EMAIL_VERIFICATION_MAX_RESENDS_PER_HOUR', 5))
+    email_digest = hash_secret_token(clean_email)
+    cooldown_key = f'auth:resend_verification:cd:{email_digest}'
+    hourly_key = f'auth:resend_verification:hr:{email_digest}'
+
+    if cooldown_seconds > 0 and cache.get(cooldown_key):
+        raise AppBaseException(
+            f'Please wait {cooldown_seconds} seconds before requesting another verification code.',
+            code='VERIFICATION_RESEND_RATE_LIMITED',
+            status_code=429,
+        )
+
+    cached_hourly = int(cache.get(hourly_key) or 0)
+    if cached_hourly >= max_per_hour:
+        raise AppBaseException(
+            'Too many verification code requests. Please try again later.',
+            code='VERIFICATION_RESEND_RATE_LIMITED',
+            status_code=429,
+        )
+
+    with transaction.atomic():
+        user = User.objects.select_for_update().filter(email__iexact=clean_email).first()
+        if (
+            user is None
+            or user.email_verified
+            or not user.is_active
+            or user.status != User.Status.ACTIVE
+        ):
+            _record_resend_rate_limit(
+                cooldown_key=cooldown_key,
+                hourly_key=hourly_key,
+                cooldown_seconds=cooldown_seconds,
+            )
+            return
+
+        now = timezone.now()
+        recent_codes = list(
+            EmailVerificationCode.objects.filter(
+                user=user,
+                created_at__gte=now - timedelta(hours=1),
+            )
+            .order_by('-created_at')
+            .only('id', 'created_at')
+        )
+        # Registration issues 1 code; allow up to `max_per_hour` resends in the rolling hour.
+        if len(recent_codes) >= max_per_hour + 1:
+            raise AppBaseException(
+                'Too many verification code requests. Please try again later.',
+                code='VERIFICATION_RESEND_RATE_LIMITED',
+                status_code=429,
+            )
+        if (
+            cooldown_seconds > 0
+            and len(recent_codes) >= 2
+            and (now - recent_codes[0].created_at).total_seconds() < cooldown_seconds
+        ):
+            raise AppBaseException(
+                f'Please wait {cooldown_seconds} seconds before requesting another verification code.',
+                code='VERIFICATION_RESEND_RATE_LIMITED',
+                status_code=429,
+            )
+
+        ttl_minutes = int(getattr(settings, 'EMAIL_VERIFICATION_CODE_TTL_MINUTES', 15))
+        verification_record, raw_code = EmailVerificationCode.issue_for_user(
+            user,
+            ttl_minutes=ttl_minutes,
+        )
+        send_verification_email(
+            user=user,
+            raw_code=raw_code,
+            ttl_minutes=ttl_minutes,
+            expires_at=verification_record.expires_at,
+        )
+
+    _record_resend_rate_limit(
+        cooldown_key=cooldown_key,
+        hourly_key=hourly_key,
+        cooldown_seconds=cooldown_seconds,
+    )
 
 
 @transaction.atomic
@@ -82,7 +194,8 @@ def verify_user_email(*, email: str, code: str) -> User:
             status_code=400,
         )
 
-    if active_otp.attempts >= 5:
+    max_attempts = int(getattr(settings, 'EMAIL_VERIFICATION_MAX_ATTEMPTS', 5))
+    if active_otp.attempts >= max_attempts:
         raise AppBaseException(
             'Too many verification attempts. Request a new verification code.',
             code='VERIFICATION_ATTEMPTS_EXCEEDED',
@@ -135,13 +248,7 @@ def initiate_password_reset(*, email: str) -> None:
     if user is None:
         return
     _, raw_token = PasswordResetToken.issue_for_user(user)
-    send_mail(
-        subject='Reset your Vantix Wholesale OS password',
-        message=f'Use this password reset token: {raw_token}',
-        from_email=settings.DEFAULT_FROM_EMAIL,
-        recipient_list=[user.email],
-        fail_silently=True,
-    )
+    send_password_reset_email(user=user, raw_token=raw_token, ttl_minutes=30)
 
 
 @transaction.atomic

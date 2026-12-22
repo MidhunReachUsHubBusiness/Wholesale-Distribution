@@ -493,6 +493,8 @@ class InvitationSerializer(serializers.ModelSerializer):
     role_name = serializers.CharField(source='role.name', read_only=True)
     invited_by_name = serializers.SerializerMethodField()
     invited_by_email = serializers.EmailField(source='invited_by.email', read_only=True)
+    join_link = serializers.SerializerMethodField()
+    delivery_message = serializers.SerializerMethodField()
 
     class Meta:
         model = BusinessInvitation
@@ -512,12 +514,34 @@ class InvitationSerializer(serializers.ModelSerializer):
             'message',
             'invite_code',
             'status',
+            'delivery_status',
+            'delivery_error',
+            'last_sent_at',
+            'delivery_attempts',
+            'delivery_message',
+            'join_link',
             'expires_at',
             'created_at',
         )
 
     def get_invited_by_name(self, obj: BusinessInvitation) -> str:
         return obj.invited_by.full_name
+
+    def get_join_link(self, obj: BusinessInvitation) -> str | None:
+        # Only populated transiently in dev-fallback create/resend responses for authorized callers.
+        return self.context.get('join_link')
+
+    def get_delivery_message(self, obj: BusinessInvitation) -> str | None:
+        explicit = self.context.get('delivery_message')
+        if explicit is not None:
+            return explicit
+        if obj.delivery_status == BusinessInvitation.DeliveryStatus.SENT:
+            return f'Invitation email sent to {obj.invitee_email}.'
+        if obj.delivery_status == BusinessInvitation.DeliveryStatus.DEV_FALLBACK:
+            return 'Created in development mode without SMTP; email was not sent.'
+        if obj.delivery_status == BusinessInvitation.DeliveryStatus.FAILED:
+            return obj.delivery_error or 'Email delivery failed.'
+        return None
 
 
 class CreateInvitationSerializer(serializers.Serializer):

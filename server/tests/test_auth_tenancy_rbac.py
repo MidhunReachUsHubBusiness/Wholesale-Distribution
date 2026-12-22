@@ -7,7 +7,9 @@ Uses Django APITestCase (transaction rollback per test) against `DATABASES['defa
 
 from datetime import timedelta
 import json
+import re
 
+from django.core import mail
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient, APITestCase
@@ -380,6 +382,7 @@ class TenancyAndRbacDatabaseTests(APITestCase):
         sales_role = Role.objects.get(tenant_id=t1_id, name='Sales Executive')
 
         # Invite other_user
+        mail.outbox.clear()
         inv_res = owner_client.post(
             f'/api/v1/tenants/{t1_id}/invitations/',
             {
@@ -392,7 +395,13 @@ class TenancyAndRbacDatabaseTests(APITestCase):
             format='json',
         )
         self.assertEqual(inv_res.status_code, status.HTTP_201_CREATED)
-        invite_code = inv_res.json()['inviteCode']
+        self.assertEqual(inv_res.json()['deliveryStatus'], 'sent')
+        self.assertIn('****', inv_res.json()['inviteCode'])
+        self.assertEqual(len(mail.outbox), 1)
+        code_match = re.search(r'(INV-[A-Za-z0-9_-]+)', mail.outbox[0].body)
+        self.assertIsNotNone(code_match)
+        assert code_match is not None
+        invite_code = code_match.group(1)
 
         # Wrong user cannot accept another user's private invitation
         outsider_client = self._auth_client(self.outsider)
@@ -470,16 +479,19 @@ class TenancyAndRbacDatabaseTests(APITestCase):
         self.assertEqual(blocked_inactive.json()['code'], 'ROLE_INACTIVE')
 
         # Expired invitation rejected cleanly
+        expired_raw_code, expired_hash, expired_masked = BusinessInvitation.build_token_pair()
         expired_inv = BusinessInvitation.objects.create(
             tenant_id=t1_id,
             invitee_name='Late User',
             invitee_email=self.outsider.email,
             role=Role.objects.get(tenant_id=t1_id, name='Delivery Staff'),
             invited_by=self.owner,
+            invite_code=expired_masked,
+            token_hash=expired_hash,
             expires_at=timezone.now() - timedelta(hours=1),
         )
         exp_res = outsider_client.post(
-            f'/api/v1/invitations/{expired_inv.invite_code}/accept/',
+            f'/api/v1/invitations/{expired_raw_code}/accept/',
             {},
             format='json',
         )

@@ -1,5 +1,12 @@
 export type InvitationStatus = 'pending' | 'accepted' | 'rejected' | 'expired' | 'revoked';
 
+export type InvitationDeliveryStatus =
+  | 'pending'
+  | 'sent'
+  | 'dev_fallback'
+  | 'failed'
+  | 'simulated';
+
 export interface Invitation {
   id: string;
   tenantId: string;
@@ -16,6 +23,12 @@ export interface Invitation {
   message?: string;
   inviteCode: string;
   status: InvitationStatus;
+  deliveryStatus?: InvitationDeliveryStatus;
+  deliveryError?: string;
+  lastSentAt?: string | null;
+  deliveryAttempts?: number;
+  deliveryMessage?: string | null;
+  joinLink?: string | null;
   expiresAt: string;
   createdAt: string;
 }

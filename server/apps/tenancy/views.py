@@ -1,12 +1,13 @@
 from django.db import transaction
 from django.db.models import Q
-from django.utils import timezone
+from django.db import transaction
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers as drf_serializers
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.rbac.models import Role
@@ -40,6 +41,7 @@ from .services import (
     create_invitation_for_tenant,
     create_tenant_with_defaults,
     get_or_create_notification_preferences,
+    resend_invitation_for_tenant,
 )
 
 
@@ -479,13 +481,19 @@ class TenantInvitationListCreateView(APIView):
         if role is None:
             raise AppBaseException('Role not found in this tenant.', code='INVALID_ROLE', status_code=400)
 
-        invite = create_invitation_for_tenant(
+        invite, join_link, delivery_message = create_invitation_for_tenant(
             tenant=request.tenant,
             invited_by=request.user,
             role=role,
             data=serializer.validated_data,
         )
-        return Response(InvitationSerializer(invite).data, status=status.HTTP_201_CREATED)
+        return Response(
+            InvitationSerializer(
+                invite,
+                context={'join_link': join_link, 'delivery_message': delivery_message},
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class TenantInvitationRevokeView(APIView):
@@ -516,6 +524,8 @@ class TenantInvitationRevokeView(APIView):
 class TenantInvitationResendView(APIView):
     permission_classes = [HasTenantPermission]
     required_permissions = ('invitations.create',)
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = 'tenant_invitation_resend'
 
     @extend_schema(
         tags=['Invitations'],
@@ -524,19 +534,17 @@ class TenantInvitationResendView(APIView):
         responses={200: InvitationSerializer},
     )
     def post(self, request: Request, tenant_id: str, invitation_id: str) -> Response:
-        invite = BusinessInvitation.objects.filter(id=invitation_id, tenant=request.tenant).first()
-        if invite is None:
-            raise AppBaseException('Invitation not found.', code='INVITATION_NOT_FOUND', status_code=404)
-        if invite.status not in (BusinessInvitation.Status.PENDING, BusinessInvitation.Status.EXPIRED):
-            raise AppBaseException(
-                'Only pending or expired invitations can be resent.',
-                code='INVITATION_CANNOT_RESEND',
-                status_code=400,
-            )
-        invite.status = BusinessInvitation.Status.PENDING
-        invite.expires_at = timezone.now() + timezone.timedelta(days=7)
-        invite.save(update_fields=['status', 'expires_at', 'updated_at'])
-        return Response(InvitationSerializer(invite).data, status=status.HTTP_200_OK)
+        invite, join_link, delivery_message = resend_invitation_for_tenant(
+            tenant=request.tenant,
+            invitation_id=invitation_id,
+        )
+        return Response(
+            InvitationSerializer(
+                invite,
+                context={'join_link': join_link, 'delivery_message': delivery_message},
+            ).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class InvitationLookupView(APIView):
@@ -557,11 +565,7 @@ class InvitationLookupView(APIView):
         },
     )
     def get(self, request: Request, code: str) -> Response:
-        invite = (
-            BusinessInvitation.objects.select_related('tenant', 'role', 'invited_by')
-            .filter(invite_code__iexact=code.strip())
-            .first()
-        )
+        invite = BusinessInvitation.find_by_raw_token(code)
         if invite is None:
             raise AppBaseException('Invitation code was not found.', code='INVITATION_NOT_FOUND', status_code=404)
 
@@ -632,10 +636,14 @@ class InvitationRejectView(APIView):
             )
         },
     )
+    @transaction.atomic
     def post(self, request: Request, code: str) -> Response:
-        invite = BusinessInvitation.objects.filter(invite_code__iexact=code.strip()).first()
+        invite = BusinessInvitation.find_by_raw_token(code, for_update=True)
         if invite is None:
             raise AppBaseException('Invitation code was not found.', code='INVITATION_NOT_FOUND', status_code=404)
+        if invite.status == BusinessInvitation.Status.PENDING and invite.is_expired:
+            invite.status = BusinessInvitation.Status.EXPIRED
+            invite.save(update_fields=['status', 'updated_at'])
         if request.user.email.strip().lower() != invite.invitee_email.strip().lower():
             raise AppBaseException(
                 'Signed-in account email does not match the invited recipient.',
