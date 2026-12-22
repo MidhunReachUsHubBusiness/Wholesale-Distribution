@@ -1,5 +1,5 @@
 """
-Normalized DRF exception handling aligned with frontend Axios client expectations:
+Normalized DRF exception handler producing payloads compatible with frontend httpClient:
 {
   "code": "...",
   "message": "...",
@@ -40,8 +40,11 @@ def custom_exception_handler(exc: Exception, context: dict[str, Any]) -> Respons
         return None
 
     code = f'HTTP_{response.status_code}'
-    if isinstance(exc, APIException):
-        code = str(exc.get_codes() if isinstance(exc.get_codes(), str) else exc.default_code).upper()
+    if hasattr(exc, 'error_code'):
+        code = str(exc.error_code).upper()
+    elif isinstance(exc, APIException):
+        raw_codes = exc.get_codes()
+        code = str(raw_codes if isinstance(raw_codes, str) else exc.default_code).upper()
 
     data = response.data
     field_errors: dict[str, str] | None = None

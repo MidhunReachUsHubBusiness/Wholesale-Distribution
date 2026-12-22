@@ -1,60 +1,42 @@
-# Authentication, Custom User & Multi-Tenant Architecture Plan (Pre-Migration Blueprint)
+# Authentication, Multi-Tenancy, Supabase Storage & RLS Architecture Plan
 
-> **Migration Lock Notice:** No Django database migrations (`makemigrations` or `migrate`) have been created or executed in Task 01. Initial migrations MUST NOT run until `apps.accounts.User` is implemented and registered in `AUTH_USER_MODEL = 'accounts.User'` inside `config/settings/base.py`. Running `migrate` earlier would bind `django.contrib.admin` and `rest_framework_simplejwt.token_blacklist` permanently to Django's built-in `auth.User`.
+> **Migration Lock Notice:** No Django migrations (`makemigrations` / `migrate`) have been created or applied in Task 01. Initial migrations MUST NOT run until `apps.accounts.User` is implemented and set as `AUTH_USER_MODEL = 'accounts.User'` in `config/settings/base.py`.
 
 ---
 
-## 1. Administrative Separation
+## 1. Administrative Isolation
 
 1. **SaaS Platform Super Admin (`User.is_platform_admin = True`):**
-   - Platform-level operators governing `/api/v1/platform/*` (tenant approvals/suspensions, plan catalogs, entitlements, PII-free aggregate usage telemetry, integration boundaries, immutable audit logs).
-   - Strictly isolated from business tenant operational records (cannot mutate tenant GL journals or inspect tenant customer PII unless an explicit audited impersonation policy is ever introduced later).
-2. **Business / Tenant Administration (`BusinessMembership`):**
-   - Standard platform users can belong to **zero, one, or multiple** `Business` workspaces without re-authenticating or creating duplicate credentials.
-   - Each `(user, business)` link carries an explicit status (`active`, `invited`, `suspended`, `deactivated`), `is_owner`, and tenant-scoped `TenantRole`.
+   - Operates strictly within `/api/v1/platform/*` governance routes (tenant onboarding/suspensions, subscription tiers, feature flags, aggregate PII-free usage counts, integration boundaries, immutable audit logs).
+   - Never granted implicit access to tenant-owned business documents or Supabase private object paths unless an explicit audited policy exists.
+2. **Multi-Tenant Business Administration (`BusinessMembership`):**
+   - Single user identity can belong to multiple wholesale `Business` tenants simultaneously.
+   - Switching businesses updates `{tenant_id}` / `X-Tenant-ID` without re-login; Django re-evaluates `BusinessMembership` status and RBAC role permissions per request.
 
 ---
 
-## 2. Planned Core Models (`apps.accounts` & `apps.tenancy`)
+## 2. Planned Core Domain & Auth Models
 
-### `apps.accounts`
-- **`User(AbstractBaseUser, PermissionsMixin, TimeStampedModel)`** (`AUTH_USER_MODEL = 'accounts.User'`):
-  - `id`: `UUIDField` primary key
-  - `email`: `EmailField(unique=True)` — `USERNAME_FIELD = 'email'`
-  - `full_name`: `CharField`
-  - `phone`: `CharField`
-  - `email_verified`: `BooleanField(default=False)`
-  - `is_platform_admin`: `BooleanField(default=False)` (SaaS owner flag, distinct from tenant ownership)
-  - `is_staff`, `is_active`, `status` (`active | pending_verification | suspended`), `last_login_at`, `avatar`
-- **`EmailVerificationToken` & `PasswordResetToken`**: Hashed one-time tokens with explicit expiry and used timestamps.
-
-### `apps.tenancy`
-- **`Business` (Tenant Root)**: Legal & trade name, business type/category, GSTIN/PAN/tax registration regime (`regular_gst | composition | unregistered | vat_international`), currency (`INR`), timezone (`Asia/Kolkata`), fiscal year start month, plan assignment, status (`active | pending_setup | suspended`).
-- **`Branch`**: Business distribution hubs with primary flag and address fields.
-- **`TenantRole` & `PermissionDefinition` / `TenantRolePermission`**:
-  - Supports the 7 system-protected wholesale roles (`Business Owner`, `Business Manager`, `Sales Executive`, `Purchase Manager`, `Warehouse Manager`, `Accountant`, `Delivery Staff`) plus custom tenant roles.
-  - System owner protection preserves `OWNER_PROTECTED_PERMISSIONS` (`business.*`, `employees.*`, `roles.*`, etc.).
-- **`BusinessMembership`**: Unique constraint `(user, business)`, references `TenantRole` & optional default `Branch`, records `is_owner`, `department`, `status`, `joined_at`.
-- **`BusinessInvitation`**: Tokenized invitation lifecycle (`pending | accepted | expired | revoked`) bound to target `business`, email, and assigned `TenantRole`.
+- **`apps.accounts.User(AbstractBaseUser, PermissionsMixin, TimeStampedModel)`**:
+  - `AUTH_USER_MODEL = 'accounts.User'`, UUID primary key, unique `email`, `full_name`, `phone`, `email_verified`, `is_platform_admin`, `is_staff`, `is_active`, `status`, `avatar` metadata link (`StoredFile`).
+- **`apps.tenancy`**:
+  - `Business` (tenant root: name, tax registration regime `regular_gst | composition | unregistered | vat_international`, currency, timezone, financial year start, subscription tier, status).
+  - `Branch`, `TenantRole` (7 system-protected defaults + custom roles), `PermissionDefinition`, `TenantRolePermission`, `BusinessMembership`, `BusinessInvitation`.
+- **`apps.core.StoredFile(AbstractStoredFileMetadata)`** (from [`shared/storage/metadata.py`](file:///e:/FILES/Documents/Reach%20Us/Wholesale-Distribution/server/shared/storage/metadata.py)):
+  - Stores PostgreSQL metadata (`tenant`, `uploaded_by`, `original_filename`, `stored_filename`, `storage_bucket`, `storage_path`, `content_type`, `file_size`, `checksum_sha256`, `category`, `visibility`, `upload_status`, `associated_model`, `associated_object_id`) with zero `BinaryField`.
 
 ---
 
-## 3. Authentication & Tenant Context Switching Flow
+## 3. Supabase Storage Tenant Security Architecture
 
-1. **Dual JWT Strategy (matching frontend `VITE_AUTH_TOKEN_STRATEGY`):**
-   - **Cookie Mode (`cookie`, default recommended):** Login/Verify sets `HttpOnly`, `SameSite=Lax`, path-scoped JWT access + refresh cookies paired with Django CSRF cookie (`X-CSRFToken` validated on unsafe HTTP methods).
-   - **Memory Mode (`memory` fallback):** Access JWT returned in payload and sent via `Authorization: Bearer <token>`, while refresh token remains cookie-backed or blacklisted on rotation via `simplejwt.token_blacklist`.
-2. **Business Switching Without Re-Login:**
-   - User authenticates once (`POST /api/v1/auth/login/`), returning user profile + `GET /api/v1/tenants/` memberships.
-   - Frontend passes active business scope via path `/api/v1/tenants/{tenant_id}/...` AND `X-Tenant-ID` header.
-   - Backend `TenantAccessPermission` verifies `BusinessMembership(user=request.user, business_id=tenant_id, status='active')` AND checks required RBAC permission codes on every request.
-   - Changing the active business in UI simply switches `{tenant_id}` / `X-Tenant-ID`; every query executes server-side queryset filtering `.filter(tenant_id=request.tenant.id)`.
+- **Private-by-Default Buckets:** All ERP/financial documents (`customers`, `suppliers`, `purchases`, `sales`, `invoices`, `returns`, `expenses`, `deliveries`, `bank_statements`, `reports`, `business_docs`, `employees`, `products`) live inside `SUPABASE_STORAGE_BUCKET_PRIVATE` (`business-private`). Only intentionally public brand/storefront logos (`brands`) may use `business-public`.
+- **Controlled Paths Only:** [`SupabaseStorageService`](file:///e:/FILES/Documents/Reach%20Us/Wholesale-Distribution/server/shared/storage/service.py) generates canonical paths (`tenants/{tenant_id}/{category}/{yyyy}/{mm}/{uuid}_{safe_name}`), rejects traversal (`..`), and enforces `assert_path_belongs_to_tenant` before any signed URL creation, download, or delete.
+- **Direct Upload & Verification:** Direct uploads issue a short-lived signed upload token (`upload_status='pending_upload'`), then require backend verification (`verify_direct_upload`) to confirm existence and file size constraints before marking `'verified'`.
+- **Prohibition of Local Storage:** Django `STORAGES['default']` uses `SupabaseDjangoStorage` (raising `NotImplementedError` on `.path()`), eliminating local `MEDIA_ROOT` / `FileSystemStorage`.
 
 ---
 
-## 4. Planned Next Sequence (After Task 01 Approval)
+## 4. PostgreSQL Row-Level Security (RLS) Defense-in-Depth
 
-1. Add `apps.accounts` (`AUTH_USER_MODEL = 'accounts.User'`), `apps.tenancy`, and `apps.super_admin` to `LOCAL_APPS`.
-2. Configure PostgreSQL credentials in `server/.env` and verify PostgreSQL connectivity.
-3. Generate & inspect clean initial migrations bound to `accounts.User`.
-4. Implement Auth, Registration/Verification, Password Reset, Multi-Tenant Onboarding, Business Switching, Employee Invitations, and RBAC Permission Matrix endpoints matching Sections 1–5 of `frontend/docs/API_INTEGRATION.md`.
+- **Primary Application Enforcement:** Every DRF view/service filters querysets by `tenant_id=request.tenant.id` after `HasTenantMembership` & RBAC permission checks.
+- **Database Defense-in-Depth:** Because Supabase exposes PostgreSQL (`postgrest`/SQL roles) and Django often connects with a privileged pooler/migration role, SQL migrations in subsequent tasks should attach PostgreSQL RLS policies (`tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')::uuid`) using transaction-scoped `SET LOCAL app.current_tenant_id` for non-superuser runtime DB roles — treating RLS strictly as secondary defense alongside Django authorization, never a substitute.

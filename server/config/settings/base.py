@@ -1,9 +1,10 @@
 """
-Base Django settings for the Wholesale & Distribution Business Automation SaaS.
+Base Django settings for the Wholesale & Distribution SaaS backend.
 
-Environment variables are loaded via python-decouple. Never hardcode secrets,
-never fall back to SQLite silently, and do not create initial auth migrations
-until apps.accounts.User is registered in AUTH_USER_MODEL.
+Cloud Architecture:
+- Relational DB: Supabase PostgreSQL via Django's PostgreSQL backend (SSL required, no SQLite fallback).
+- File Storage: Supabase Storage exclusively (no FileSystemStorage or local MEDIA_ROOT).
+- Secrets & Env: python-decouple reading server/.env or process environment.
 """
 
 from datetime import timedelta
@@ -12,14 +13,14 @@ from pathlib import Path
 from corsheaders.defaults import default_headers
 from decouple import Config, Csv, RepositoryEnv
 
+from shared.utilities.db import build_supabase_postgres_config
+
 # server/
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
-# Explicitly load server/.env if present; otherwise read process environment & defaults.
 _ENV_FILE = BASE_DIR / '.env'
 config = Config(RepositoryEnv(str(_ENV_FILE))) if _ENV_FILE.exists() else __import__('decouple').config
 
-# Application definition
 DJANGO_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -38,10 +39,12 @@ THIRD_PARTY_APPS = [
     'drf_spectacular',
 ]
 
-# IMPORTANT (Step 6 Guard): Business/auth apps will be added here after custom user
-# and tenancy architecture approval. Do NOT run makemigrations/migrate yet so
-# initial migrations bind cleanly to AUTH_USER_MODEL = 'accounts.User'.
-LOCAL_APPS: list[str] = []
+# IMPORTANT (Step 8 Guard): Only model-free `apps.core` is registered now.
+# Custom user (`accounts.User`), `tenancy`, and concrete DB models will be
+# registered and migrated only after user/tenancy review.
+LOCAL_APPS = [
+    'apps.core',
+]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
@@ -76,24 +79,14 @@ TEMPLATES = [
 WSGI_APPLICATION = 'config.wsgi.application'
 ASGI_APPLICATION = 'config.asgi.application'
 
-# PostgreSQL database configuration strictly from environment variables.
-# No SQLite fallback is configured; PostgreSQL connection requires DB_* values.
+# Supabase PostgreSQL (No SQLite fallback; single non-conflicting config builder)
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': config('DB_NAME', default=''),
-        'USER': config('DB_USER', default=''),
-        'PASSWORD': config('DB_PASSWORD', default=''),
-        'HOST': config('DB_HOST', default='localhost'),
-        'PORT': config('DB_PORT', default='5432'),
-        'CONN_MAX_AGE': config('DB_CONN_MAX_AGE', default=60, cast=int),
-    }
+    'default': build_supabase_postgres_config(config),
 }
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# Authentication planning note:
-# AUTH_USER_MODEL will be set to 'accounts.User' before creating the initial migration.
+# AUTH_USER_MODEL = 'accounts.User' will be configured prior to initial migrations.
 AUTH_PASSWORD_VALIDATORS = [
     {
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
@@ -116,13 +109,36 @@ TIME_ZONE = config('DJANGO_TIME_ZONE', default='UTC')
 USE_I18N = True
 USE_TZ = True
 
-# Static & Media files (No Nginx assumption — handled cleanly by app/CDN configuration)
+# Static files metadata only (collectstatic output for app server/CDN, never business uploads)
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
-STATICFILES_DIRS = [BASE_DIR / 'static']
 
-MEDIA_URL = 'media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+# Centralized Supabase Storage exclusively (Local FileSystemStorage / MEDIA_ROOT prohibited)
+STORAGES = {
+    'default': {
+        'BACKEND': 'shared.storage.django_backend.SupabaseDjangoStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
+
+SUPABASE_URL = (
+    str(config('SUPABASE_URL', default='') or '').strip()
+    or str(config('SUPABASE_PROJECT_URL', default='') or '').strip()
+)
+SUPABASE_SERVICE_ROLE_KEY = str(config('SUPABASE_SERVICE_ROLE_KEY', default='') or '').strip()
+SUPABASE_STORAGE_BUCKET_PRIVATE = str(
+    config('SUPABASE_STORAGE_BUCKET_PRIVATE', default='business-private') or 'business-private'
+).strip()
+SUPABASE_STORAGE_BUCKET_PUBLIC = str(
+    config('SUPABASE_STORAGE_BUCKET_PUBLIC', default='business-public') or 'business-public'
+).strip()
+SUPABASE_SIGNED_URL_EXPIRES_SECONDS = config(
+    'SUPABASE_SIGNED_URL_EXPIRES_SECONDS',
+    default=300,
+    cast=int,
+)
 
 # Django REST Framework
 REST_FRAMEWORK = {
@@ -138,14 +154,13 @@ REST_FRAMEWORK = {
         'rest_framework.filters.OrderingFilter',
     ),
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
-    'DEFAULT_PAGINATION_CLASS': 'shared.pagination.StandardResultsSetPagination',
+    'DEFAULT_PAGINATION_CLASS': 'shared.utilities.pagination.StandardResultsSetPagination',
     'PAGE_SIZE': 25,
     'EXCEPTION_HANDLER': 'shared.exceptions.custom_exception_handler',
     'COERCE_DECIMAL_TO_STRING': True,
     'DATETIME_FORMAT': 'iso-8601',
 }
 
-# SimpleJWT Configuration (Cookie & memory token strategies coordinated in auth task)
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(
         minutes=config('JWT_ACCESS_TOKEN_LIFETIME_MINUTES', default=15, cast=int),
@@ -160,7 +175,6 @@ SIMPLE_JWT = {
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
 
-# OpenAPI / drf-spectacular Documentation
 SPECTACULAR_SETTINGS = {
     'TITLE': 'Vantix Wholesale & Distribution SaaS API',
     'DESCRIPTION': 'Multi-tenant Wholesale & Distribution Business Automation backend API.',
@@ -187,7 +201,7 @@ CORS_ALLOW_HEADERS = [
     'idempotency-key',
 ]
 
-# Redis & Celery Foundation
+# Redis & Celery Broker
 REDIS_URL = config('REDIS_URL', default='redis://localhost:6379/0')
 CELERY_BROKER_URL = config('CELERY_BROKER_URL', default=REDIS_URL)
 CELERY_RESULT_BACKEND = config('CELERY_RESULT_BACKEND', default=REDIS_URL)
@@ -197,7 +211,6 @@ CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_TASK_TRACK_STARTED = True
 
-# Email configuration (Django 6 MAILERS + standard EMAIL_BACKEND)
 EMAIL_BACKEND = config(
     'DJANGO_EMAIL_BACKEND',
     default='django.core.mail.backends.console.EmailBackend',

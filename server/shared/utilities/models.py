@@ -1,5 +1,5 @@
 """
-Abstract foundation models only (no concrete tables or migrations created here).
+Abstract reusable Django base models (zero database tables created here).
 """
 
 import uuid
@@ -8,7 +8,7 @@ from django.db import models
 
 
 class TimeStampedModel(models.Model):
-    """Base abstract model using UUID primary keys and UTC audit timestamps."""
+    """UUID primary key + immutable audit timestamps for all enterprise records."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
@@ -20,10 +20,10 @@ class TimeStampedModel(models.Model):
 
 class TenantOwnedAbstractModel(TimeStampedModel):
     """
-    Abstract foundation template for tenant-scoped business records.
+    Abstract base for strictly tenant-scoped records.
 
-    Concrete tenant foreign keys will attach cleanly once the Business (Tenant)
-    model in `apps.tenants` is implemented and reviewed.
+    Concrete tenant foreign keys (to `tenancy.Business`) attach once the tenancy
+    module is approved and migrated. PostgreSQL RLS complements this at DB level.
     """
 
     class Meta:

@@ -1,9 +1,10 @@
 """
 Root URL configuration for the Wholesale & Distribution SaaS backend.
+
+Note: Local `media/` URL serving is intentionally omitted; all business objects
+are stored privately in Supabase Storage and accessed via signed URLs.
 """
 
-from django.conf import settings
-from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import path
 from drf_spectacular.views import (
@@ -12,11 +13,10 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
 )
 
-from shared.views import HealthCheckView
+from apps.core.views import HealthCheckView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    # API v1 foundation endpoints
     path('api/v1/health/', HealthCheckView.as_view(), name='api-health'),
     path('api/v1/schema/', SpectacularAPIView.as_view(), name='api-schema'),
     path(
@@ -30,6 +30,3 @@ urlpatterns = [
         name='api-redoc',
     ),
 ]
-
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

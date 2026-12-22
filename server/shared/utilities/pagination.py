@@ -1,7 +1,3 @@
-"""
-Standard DRF pagination class matching modular list endpoint patterns.
-"""
-
 from rest_framework.pagination import PageNumberPagination
 
 
