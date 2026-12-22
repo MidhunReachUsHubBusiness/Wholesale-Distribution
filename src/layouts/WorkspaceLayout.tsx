@@ -113,6 +113,9 @@ export const WorkspaceLayout: React.FC = () => {
     } else if (location.pathname.startsWith('/app/returns/purchases/')) {
       items.push({ label: 'Purchase Returns', href: '/app/returns/purchases' });
       items.push({ label: 'Return Details' });
+    } else if (location.pathname.startsWith('/app/finance/journals/')) {
+      items.push({ label: 'Journal Entries', href: '/app/finance/journals' });
+      items.push({ label: 'Journal Details' });
     }
 
     return items;

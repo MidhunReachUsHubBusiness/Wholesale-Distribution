@@ -4,6 +4,7 @@ import billingReducer from '@/features/billing/slice/billingSlice';
 import settingsReducer from '@/features/business-settings/slice/settingsSlice';
 import customerReducer from '@/features/customers/slice/customerSlice';
 import employeesReducer from '@/features/employees/slice/employeeSlice';
+import financeReducer from '@/features/finance/slice/financeSlice';
 import fulfilmentReducer from '@/features/fulfilment/slice/fulfilmentSlice';
 import inventoryReducer from '@/features/inventory/slice/inventorySlice';
 import invitationsReducer from '@/features/invitations/slice/invitationSlice';
@@ -36,6 +37,7 @@ export const store = configureStore({
     fulfilment: fulfilmentReducer,
     billing: billingReducer,
     returns: returnsReducer,
+    finance: financeReducer,
   },
 });
 

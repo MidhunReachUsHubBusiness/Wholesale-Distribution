@@ -360,7 +360,7 @@ All procurement transactions are scoped by `tenant_id` and preserve strict separ
 | `GET` | `/tenants/{tenant_id}/purchasing/bills/` | `purchases.view` | Query: `search`, `status` | `PurchaseBill[]` |
 | `POST` | `/tenants/{tenant_id}/purchasing/bills/` | `purchases.manage_bills` | `CreatePurchaseBillPayload` (never modifies inventory) | `PurchaseBill` |
 | `POST` | `/tenants/{tenant_id}/purchasing/bills/{bill_id}/payments/` | `purchases.record_payments` | `RecordPaymentPayload` | `{ bill, payment }` |
-| `GET` | `/tenants/{tenant_id}/billing/payments/` | `sales.view` | Query: `direction`, `documentId` | `PaymentRecord[]` |
+| `GET` | `/tenants/{tenant_id}/billing/payments/` | `sales.view \| purchases.view \| finance.view` | Query: `direction`, `documentId` | `PaymentRecord[]` |
 | `GET` | `/tenants/{tenant_id}/billing/credit-notes/` | `returns.view` | `—` | `CreditNote[]` |
 | `GET` | `/tenants/{tenant_id}/billing/debit-notes/` | `returns.view` | `—` | `DebitNote[]` |
 
@@ -377,3 +377,43 @@ All procurement transactions are scoped by `tenant_id` and preserve strict separ
 | `POST` | `/tenants/{tenant_id}/returns/purchases/` | `returns.create` | `CreatePurchaseReturnPayload` (validates `<= received - previouslyReturned`) | `PurchaseReturn` |
 | `POST` | `/tenants/{tenant_id}/returns/purchases/{prn_id}/{action}/` | `returns.approve` / `returns.process` | `action` in `approve \| dispatch \| complete \| cancel` | `PurchaseReturn` / `{ purchaseReturn, debitNote }` |
 | `GET` | `/tenants/{tenant_id}/returns/replacements/` | `returns.view` | `—` | `ReplacementOrder[]` |
+
+---
+
+## 19. Finance & Accounting Endpoints (`financeService`)
+
+All Phase 4 monetary boundaries serialize exact 2-decimal strings (`"1250.50"`) alongside integer minor units (`MoneyMinor`), and derive all account balances, Trial Balance, General Ledger, P&L, Balance Sheet, and AR/AP control totals strictly from posted journal entries (`status: 'posted' | 'reversed'`).
+
+| Method | Endpoint | Permission | Query Params / Request Body | Response |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/tenants/{tenant_id}/finance/dashboard/` | `finance.view` | `—` | `FinanceDashboardMetrics` |
+| `GET` | `/tenants/{tenant_id}/finance/accounts/` | `finance.view \| manage_accounts \| view_journals \| view_expenses` | Query: `type`, `search`, `activeOnly` | `LedgerAccountBalanceView[]` |
+| `POST` | `/tenants/{tenant_id}/finance/accounts/` | `finance.manage_accounts` | `CreateLedgerAccountPayload` | `LedgerAccountBalanceView` |
+| `PATCH` | `/tenants/{tenant_id}/finance/accounts/{account_id}/` | `finance.manage_accounts` | `UpdateLedgerAccountPayload` (blocks system account deactivation / non-zero deactivation) | `LedgerAccountBalanceView` |
+| `GET` | `/tenants/{tenant_id}/finance/periods/` | `finance.view_periods \| finance.view` | `—` | `FiscalPeriod[]` |
+| `POST` | `/tenants/{tenant_id}/finance/periods/{period_id}/{action}/` | `finance.manage_periods` | `action` in `soft-close \| close \| reopen`, `{ notes? }` | `FiscalPeriod` |
+| `GET` | `/tenants/{tenant_id}/finance/journals/` | `finance.view_journals \| finance.view` | Query: `search`, `status`, `sourceEventType`, `periodId`, `dateFrom`, `dateTo`, `page`, `pageSize` | `PaginatedResponse<JournalEntry>` |
+| `POST` | `/tenants/{tenant_id}/finance/journals/` | `finance.create_journal` (+ `post_journal` / `manage_periods` if posting/override) | `CreateManualJournalPayload` | `JournalEntry` |
+| `GET` | `/tenants/{tenant_id}/finance/journals/{journal_id}/` | `finance.view_journals \| finance.view` | `—` | `JournalEntry` |
+| `POST` | `/tenants/{tenant_id}/finance/journals/{journal_id}/{action}/` | `post_journal \| reverse_journal \| create_journal` | `action` in `post \| reverse \| discard` | `JournalEntry` / `{ original, reversal }` |
+| `GET` | `/tenants/{tenant_id}/finance/reports/general-ledger/` | `finance.view_journals \| finance.view_reports` | Query: `accountId`, `dateFrom`, `dateTo`, `search` | `GeneralLedgerResponse` |
+| `GET` | `/tenants/{tenant_id}/finance/reports/trial-balance/` | `finance.view_reports` | Query: `asOfDate`, `periodId` | `TrialBalanceReport` |
+| `GET` | `/tenants/{tenant_id}/finance/reports/statements/` | `finance.view_reports` | Query: `dateFrom`, `dateTo` | `FinancialStatementsReport` |
+| `GET` | `/tenants/{tenant_id}/finance/subledgers/` | `finance.view_subledgers` | Query: `type` (`receivable \| payable`), `asOfDate` | `SubledgerSummaryReport` |
+| `GET` | `/tenants/{tenant_id}/finance/bank-accounts/` | `finance.manage_bank_accounts \| finance.view \| record_payments` | `—` | `CashBankAccount[]` |
+| `POST` | `/tenants/{tenant_id}/finance/bank-accounts/` | `finance.manage_bank_accounts` | `CreateCashBankAccountPayload` | `CashBankAccount` |
+| `PATCH` | `/tenants/{tenant_id}/finance/bank-accounts/{account_id}/` | `finance.manage_bank_accounts` | `Partial<CashBankAccount>` | `CashBankAccount` |
+| `GET` | `/tenants/{tenant_id}/finance/reconciliation/lines/` | `finance.reconcile \| finance.view` | Query: `bankAccountId` | `{ lines: BankStatementLine[], candidateJournals: JournalEntry[] }` |
+| `POST` | `/tenants/{tenant_id}/finance/reconciliation/lines/` | `finance.reconcile` | `CreateStatementLinePayload` | `BankStatementLine` |
+| `POST` | `/tenants/{tenant_id}/finance/reconciliation/lines/{line_id}/{action}/` | `finance.reconcile` | `action` in `match \| unmatch \| exclude` | `BankStatementLine` |
+| `GET` | `/tenants/{tenant_id}/finance/expenses/` | `finance.view_expenses \| finance.view` | Query: `status`, `search` | `ExpenseVoucher[]` |
+| `POST` | `/tenants/{tenant_id}/finance/expenses/` | `finance.manage_expenses` (+ `approve_expenses` if `postImmediately`) | `CreateExpenseVoucherPayload` | `ExpenseVoucher` |
+| `POST` | `/tenants/{tenant_id}/finance/expenses/{expense_id}/{action}/` | `approve_expenses \| manage_expenses` | `action` in `approve \| post \| cancel` | `ExpenseVoucher` |
+| `GET` | `/tenants/{tenant_id}/finance/tax/gst-summary/` | `finance.view_tax_reports` | Query: `dateFrom`, `dateTo` | `GstTaxReport` |
+
+### Server-Side Accounting Invariants Required in Django
+1. **Double-Entry & Decimal Precision**: Persist ledger amounts in PostgreSQL `NUMERIC(18, 2)` or integer minor units (`bigint`). Reject any posted journal where `SUM(debit) != SUM(credit)` or `SUM(debit) <= 0`.
+2. **Immutability & Reversals**: Posted journals cannot be edited or deleted (`409 JOURNAL_IMMUTABLE`). Corrections must emit a linked reversal journal (`reversed_by_journal_id`) inside an open fiscal period.
+3. **Idempotent Subledger Posting**: Enforce a database unique constraint on `(tenant_id, idempotency_key)` (e.g. `sales_invoice:{id}`, `grn:{id}`, `purchase_bill:{id}`, `payment:{id}`, `dispatch_cogs:{id}`, `credit_note:{id}`, `debit_note:{id}`, `expense:{id}`, `reversal:{id}`).
+4. **Fiscal Period Locking**: Enforce `status` (`open`, `soft_closed`, `closed`) inside the atomic transaction boundary for both manual journals and automated operational postings (invoices, GRNs, bills, payments, dispatches, returns, stock adjustments).
+5. **Control Account Protection**: Reject manual journal lines targeting system control accounts (`allowDirectPosting: false`, such as AR 1200, AP 2100, Inventory 1300, GRNI 2110, Output/Input GST) so subledgers and GL control accounts never diverge.

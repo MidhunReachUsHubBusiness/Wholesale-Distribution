@@ -235,4 +235,32 @@ export const API_ENDPOINTS = {
     subscriptions: '/platform/subscriptions/',
     settings: '/platform/settings/',
   },
+  finance: {
+    dashboard: (tenantId: string) => `/tenants/${tenantId}/finance/dashboard/`,
+    accounts: (tenantId: string) => `/tenants/${tenantId}/finance/accounts/`,
+    accountDetail: (tenantId: string, accountId: string) =>
+      `/tenants/${tenantId}/finance/accounts/${accountId}/`,
+    periods: (tenantId: string) => `/tenants/${tenantId}/finance/periods/`,
+    periodAction: (tenantId: string, periodId: string, action: string) =>
+      `/tenants/${tenantId}/finance/periods/${periodId}/${action}/`,
+    journals: (tenantId: string) => `/tenants/${tenantId}/finance/journals/`,
+    journalDetail: (tenantId: string, journalId: string) =>
+      `/tenants/${tenantId}/finance/journals/${journalId}/`,
+    journalAction: (tenantId: string, journalId: string, action: string) =>
+      `/tenants/${tenantId}/finance/journals/${journalId}/${action}/`,
+    generalLedger: (tenantId: string) => `/tenants/${tenantId}/finance/reports/general-ledger/`,
+    trialBalance: (tenantId: string) => `/tenants/${tenantId}/finance/reports/trial-balance/`,
+    statements: (tenantId: string) => `/tenants/${tenantId}/finance/reports/statements/`,
+    subledgers: (tenantId: string) => `/tenants/${tenantId}/finance/subledgers/`,
+    bankAccounts: (tenantId: string) => `/tenants/${tenantId}/finance/bank-accounts/`,
+    bankAccountDetail: (tenantId: string, accountId: string) =>
+      `/tenants/${tenantId}/finance/bank-accounts/${accountId}/`,
+    statementLines: (tenantId: string) => `/tenants/${tenantId}/finance/reconciliation/lines/`,
+    reconcileAction: (tenantId: string, lineId: string, action: string) =>
+      `/tenants/${tenantId}/finance/reconciliation/lines/${lineId}/${action}/`,
+    expenses: (tenantId: string) => `/tenants/${tenantId}/finance/expenses/`,
+    expenseAction: (tenantId: string, expenseId: string, action: string) =>
+      `/tenants/${tenantId}/finance/expenses/${expenseId}/${action}/`,
+    taxSummary: (tenantId: string) => `/tenants/${tenantId}/finance/tax/gst-summary/`,
+  },
 } as const;

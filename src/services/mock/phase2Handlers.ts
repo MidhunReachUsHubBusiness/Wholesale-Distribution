@@ -54,6 +54,12 @@ import type {
 import type { PermissionCode } from '@/lib/permissions';
 import type { User } from '@/types/auth';
 import { getMockDb, recomputeDerivedCounts } from './mockDb';
+import {
+  AccountingDomainError,
+  assertPeriodAllowsPosting,
+  postInventoryAdjustmentJournal,
+  resolvePeriodForDate,
+} from './phase4PostingEngine';
 import { nextDocumentNumber } from './referenceNumbers';
 
 export interface Phase2HandlerContext {
@@ -1857,6 +1863,14 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
     }
 
     const nowIso = new Date().toISOString();
+    try {
+      assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId, nowIso.slice(0, 10)));
+    } catch (err) {
+      if (err instanceof AccountingDomainError) {
+        throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+      }
+      throw err;
+    }
     const variant = body.variantId
       ? product.variants.find((v) => v.id === body.variantId)
       : undefined;
@@ -1924,6 +1938,22 @@ export function handlePhase2MockRoute(ctx: Phase2HandlerContext): {
     };
 
     db.stockMovements.unshift(movement);
+    postInventoryAdjustmentJournal(
+      db,
+      tenantId,
+      {
+        movementId: movement.id,
+        referenceNumber: movement.referenceNumber,
+        productId: product.id,
+        variantId: variant?.id ?? null,
+        productName: product.name,
+        warehouseName: warehouse.name,
+        quantityDelta: delta,
+        adjustmentDate: nowIso.slice(0, 10),
+        reason: body.reason,
+      },
+      user.fullName,
+    );
     recomputeDerivedCounts(db);
 
     return {

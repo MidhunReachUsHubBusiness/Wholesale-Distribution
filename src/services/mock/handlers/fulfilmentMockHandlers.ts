@@ -11,6 +11,12 @@ import {
   consumeReservedStockOnDispatch,
   getStockAvailability,
 } from '../phase3InventoryOps';
+import {
+  AccountingDomainError,
+  assertPeriodAllowsPosting,
+  postDispatchCogsJournal,
+  resolvePeriodForDate,
+} from '../phase4PostingEngine';
 import { nextDocumentNumber } from '../referenceNumbers';
 
 export function handleFulfilmentMockRoute(
@@ -553,6 +559,15 @@ export function handleFulfilmentMockRoute(
         dsp.invoiceStatus = linkedInv.status;
       }
 
+      try {
+        assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, dsp.dispatchDate || nowIso.slice(0, 10)));
+      } catch (err) {
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
+      }
+
       for (const item of dsp.items) {
         const res = consumeReservedStockOnDispatch(db, {
           tenantId: tenantId!,
@@ -581,6 +596,8 @@ export function handleFulfilmentMockRoute(
       dsp.stockDeductedAt = nowIso;
       dsp.status = 'dispatched';
       dsp.updatedAt = nowIso;
+
+      postDispatchCogsJournal(db, tenantId!, dsp, user.fullName, Boolean(so?.isReplacementOrder));
 
       if (so) {
         so.reservedQuantity = so.items.reduce((sum, i) => sum + i.reservedQuantity, 0);

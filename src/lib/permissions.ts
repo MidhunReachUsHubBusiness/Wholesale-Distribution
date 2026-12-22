@@ -11,7 +11,8 @@ export type PermissionCategoryId =
   | 'purchasing'
   | 'sales'
   | 'fulfilment'
-  | 'returns';
+  | 'returns'
+  | 'finance';
 
 export type PermissionAction = 'view' | 'create' | 'update' | 'delete' | 'manage';
 
@@ -93,7 +94,24 @@ export type PermissionCode =
   | 'returns.approve'
   | 'returns.inspect'
   | 'returns.process'
-  | 'returns.manage_replacements';
+  | 'returns.manage_replacements'
+  | 'finance.view'
+  | 'finance.manage_accounts'
+  | 'finance.view_journals'
+  | 'finance.create_journal'
+  | 'finance.post_journal'
+  | 'finance.reverse_journal'
+  | 'finance.view_periods'
+  | 'finance.manage_periods'
+  | 'finance.view_subledgers'
+  | 'finance.manage_bank_accounts'
+  | 'finance.reconcile'
+  | 'finance.view_expenses'
+  | 'finance.manage_expenses'
+  | 'finance.approve_expenses'
+  | 'finance.view_reports'
+  | 'finance.export_reports'
+  | 'finance.view_tax_reports';
 
 export interface PermissionActionDefinition {
   code: PermissionCode;
@@ -181,6 +199,11 @@ export const PERMISSION_CATEGORIES: PermissionCategoryMeta[] = [
     id: 'returns',
     label: 'Returns & Adjustments',
     description: 'Sales returns, purchase returns, inspections, replacements, and credit/debit notes.',
+  },
+  {
+    id: 'finance',
+    label: 'Finance & Accounting',
+    description: 'Chart of accounts, journals, fiscal periods, AR/AP subledgers, banking, expenses, and GST reports.',
   },
 ];
 
@@ -821,6 +844,156 @@ export const PERMISSION_MATRIX_ROWS: PermissionResourceRow[] = [
       },
     },
   },
+  {
+    id: 'finance_overview_accounts',
+    category: 'finance',
+    name: 'Finance & Chart of Accounts',
+    description: 'Access finance workspace and configure tenant general ledger accounts.',
+    actions: {
+      view: {
+        code: 'finance.view',
+        action: 'view',
+        label: 'View Finance Module',
+        description: 'View finance overview and accounting summary balances.',
+      },
+      manage: {
+        code: 'finance.manage_accounts',
+        action: 'manage',
+        label: 'Manage Chart of Accounts',
+        description: 'Create, edit, and archive custom general ledger accounts.',
+      },
+    },
+  },
+  {
+    id: 'finance_journals',
+    category: 'finance',
+    name: 'Journal Entries & Posting',
+    description: 'Create balanced manual journals, post drafts, and reverse posted entries.',
+    actions: {
+      view: {
+        code: 'finance.view_journals',
+        action: 'view',
+        label: 'View Journals & GL',
+        description: 'View journal entries, audit trail, and General Ledger detail.',
+      },
+      create: {
+        code: 'finance.create_journal',
+        action: 'create',
+        label: 'Create Draft Journals',
+        description: 'Compose and save manual draft journal entries.',
+      },
+      update: {
+        code: 'finance.post_journal',
+        action: 'update',
+        label: 'Post Journal Entries',
+        description: 'Validate and post balanced draft journals to the ledger.',
+      },
+      manage: {
+        code: 'finance.reverse_journal',
+        action: 'manage',
+        label: 'Reverse Posted Journals',
+        description: 'Create linked contra-reversal entries for posted journals.',
+      },
+    },
+  },
+  {
+    id: 'finance_periods',
+    category: 'finance',
+    name: 'Fiscal Periods & Locks',
+    description: 'View accounting calendar and open/soft-close/close financial periods.',
+    actions: {
+      view: {
+        code: 'finance.view_periods',
+        action: 'view',
+        label: 'View Fiscal Periods',
+        description: 'Inspect fiscal calendar and period open/closed locks.',
+      },
+      manage: {
+        code: 'finance.manage_periods',
+        action: 'manage',
+        label: 'Manage Period Status',
+        description: 'Open, soft-close, close, or reopen accounting periods.',
+      },
+    },
+  },
+  {
+    id: 'finance_subledgers_banking',
+    category: 'finance',
+    name: 'AR/AP Subledgers & Banking',
+    description: 'Inspect receivables/payables aging, configure cash/bank accounts, and reconcile statements.',
+    actions: {
+      view: {
+        code: 'finance.view_subledgers',
+        action: 'view',
+        label: 'View AR / AP Aging',
+        description: 'Inspect customer receivables, supplier payables, and GL reconciliation.',
+      },
+      create: {
+        code: 'finance.manage_bank_accounts',
+        action: 'create',
+        label: 'Manage Cash & Bank',
+        description: 'Create and map cash drawers and bank accounts to GL assets.',
+      },
+      manage: {
+        code: 'finance.reconcile',
+        action: 'manage',
+        label: 'Bank Reconciliation',
+        description: 'Import bank statement lines and match cleared ledger entries.',
+      },
+    },
+  },
+  {
+    id: 'finance_expenses',
+    category: 'finance',
+    name: 'Operating Expenses',
+    description: 'Record operational expense vouchers and approve/post to expense ledgers.',
+    actions: {
+      view: {
+        code: 'finance.view_expenses',
+        action: 'view',
+        label: 'View Expenses',
+        description: 'View recorded operating expense vouchers.',
+      },
+      create: {
+        code: 'finance.manage_expenses',
+        action: 'create',
+        label: 'Record & Post Expenses',
+        description: 'Create, edit draft, and post operating expense vouchers.',
+      },
+      manage: {
+        code: 'finance.approve_expenses',
+        action: 'manage',
+        label: 'Approve Expenses',
+        description: 'Approve submitted operating expense vouchers.',
+      },
+    },
+  },
+  {
+    id: 'finance_reports_tax',
+    category: 'finance',
+    name: 'Financial & Tax Reports',
+    description: 'Generate Trial Balance, Profit & Loss, Balance Sheet, and GST returns summaries.',
+    actions: {
+      view: {
+        code: 'finance.view_reports',
+        action: 'view',
+        label: 'View Financial Reports',
+        description: 'Access Trial Balance, P&L, and Balance Sheet.',
+      },
+      update: {
+        code: 'finance.view_tax_reports',
+        action: 'update',
+        label: 'View GST Tax Reports',
+        description: 'Inspect Output Tax, Input ITC, and Net GST Payable registers.',
+      },
+      manage: {
+        code: 'finance.export_reports',
+        action: 'manage',
+        label: 'Export Finance Reports',
+        description: 'Export CSV and printable financial statements.',
+      },
+    },
+  },
 ];
 
 export const ALL_PERMISSION_CODES: PermissionCode[] = PERMISSION_MATRIX_ROWS.flatMap((row) =>
@@ -850,6 +1023,12 @@ export const OWNER_PROTECTED_PERMISSIONS: PermissionCode[] = [
   'roles.assign_permissions',
   'settings.view',
   'settings.update',
+  'finance.view',
+  'finance.manage_accounts',
+  'finance.post_journal',
+  'finance.reverse_journal',
+  'finance.manage_periods',
+  'finance.view_reports',
 ];
 
 export function getCategoryPermissions(category: PermissionCategoryId): PermissionCode[] {

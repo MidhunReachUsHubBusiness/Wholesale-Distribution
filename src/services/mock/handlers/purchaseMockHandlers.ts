@@ -16,6 +16,13 @@ import { calculateGstDocumentSummary, roundMoney } from '@/utils/gst';
 import type { Phase2HandlerContext } from '../phase2Handlers';
 import { getMockDb } from '../mockDb';
 import { postGrnReceiptToInventory } from '../phase3InventoryOps';
+import {
+  AccountingDomainError,
+  assertPeriodAllowsPosting,
+  postGrnReceiptJournal,
+  resolvePeriodForDate,
+  updateWacOnGrnReceipt,
+} from '../phase4PostingEngine';
 import { nextDocumentNumber } from '../referenceNumbers';
 
 function paginateList<T>(items: T[], page = 1, pageSize = 10) {
@@ -491,27 +498,37 @@ export function handlePurchaseMockRoute(
         db.warehouses.find((w) => w.tenantId === tenantId)?.id;
       if (!whId) throw makeError(config, 400, 'WAREHOUSE_REQUIRED', 'No active warehouse available.');
 
-      const po = buildPurchaseOrderEntity(db, {
-        tenantId: tenantId!,
-        actorName: user.fullName,
-        supplierId: quote.supplierId,
-        destinationWarehouseId: whId,
-        expectedDeliveryDate: body.expectedDeliveryDate || '2026-12-30',
-        paymentTerms: quote.paymentTerms,
-        quotationId: quote.id,
-        quotationNumber: quote.quotationNumber,
-        requisitionId: quote.requisitionId,
-        requisitionNumber: quote.requisitionNumber,
-        notes: `Converted from Supplier Quotation ${quote.quotationNumber}.`,
-        items: quote.items.map((item) => ({
-          productId: item.productId,
-          supplierProductCode: item.supplierProductCode,
-          orderedQuantity: item.minOrderQuantity,
-          purchasePrice: item.quotedUnitPrice,
-          discountPercent: 0,
-          gstRate: item.gstRate,
-        })),
-      });
+      let po: PurchaseOrder;
+      try {
+        po = buildPurchaseOrderEntity(db, {
+          tenantId: tenantId!,
+          actorName: user.fullName,
+          supplierId: quote.supplierId,
+          destinationWarehouseId: whId,
+          expectedDeliveryDate: body.expectedDeliveryDate || '2026-12-30',
+          paymentTerms: quote.paymentTerms,
+          quotationId: quote.id,
+          quotationNumber: quote.quotationNumber,
+          requisitionId: quote.requisitionId,
+          requisitionNumber: quote.requisitionNumber,
+          notes: `Converted from Supplier Quotation ${quote.quotationNumber}.`,
+          items: quote.items.map((item) => ({
+            productId: item.productId,
+            supplierProductCode: item.supplierProductCode,
+            orderedQuantity: item.minOrderQuantity,
+            purchasePrice: item.quotedUnitPrice,
+            discountPercent: 0,
+            gstRate: item.gstRate,
+          })),
+        });
+      } catch (err) {
+        throw makeError(
+          config,
+          400,
+          'PURCHASE_ORDER_VALIDATION_ERROR',
+          err instanceof Error ? err.message : 'Invalid purchase order payload.',
+        );
+      }
       db.purchaseOrders.unshift(po);
       quote.status = 'accepted';
       quote.convertedPurchaseOrderId = po.id;
@@ -561,11 +578,21 @@ export function handlePurchaseMockRoute(
     if (method === 'POST') {
       requireTenantMembership(config, user, tenantId, 'purchases.create_order');
       const body = parseBody<CreatePurchaseOrderPayload>(config.data);
-      const po = buildPurchaseOrderEntity(db, {
-        tenantId,
-        actorName: user.fullName,
-        ...body,
-      });
+      let po: PurchaseOrder;
+      try {
+        po = buildPurchaseOrderEntity(db, {
+          tenantId,
+          actorName: user.fullName,
+          ...body,
+        });
+      } catch (err) {
+        throw makeError(
+          config,
+          400,
+          'PURCHASE_ORDER_VALIDATION_ERROR',
+          err instanceof Error ? err.message : 'Invalid purchase order payload.',
+        );
+      }
       db.purchaseOrders.unshift(po);
       return { matched: true, data: po };
     }
@@ -597,12 +624,22 @@ export function handlePurchaseMockRoute(
         );
       }
       const body = parseBody<CreatePurchaseOrderPayload>(config.data);
-      const rebuilt = buildPurchaseOrderEntity(db, {
-        tenantId: tenantId!,
-        actorName: user.fullName,
-        ...body,
-        existingPoNumber: po.poNumber,
-      });
+      let rebuilt: PurchaseOrder;
+      try {
+        rebuilt = buildPurchaseOrderEntity(db, {
+          tenantId: tenantId!,
+          actorName: user.fullName,
+          ...body,
+          existingPoNumber: po.poNumber,
+        });
+      } catch (err) {
+        throw makeError(
+          config,
+          400,
+          'PURCHASE_ORDER_VALIDATION_ERROR',
+          err instanceof Error ? err.message : 'Invalid purchase order payload.',
+        );
+      }
       Object.assign(po, {
         ...rebuilt,
         id: po.id,
@@ -887,6 +924,15 @@ export function handlePurchaseMockRoute(
       }
 
       const nowIso = new Date().toISOString();
+      try {
+        assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId, body.receivedDate || nowIso.slice(0, 10)));
+      } catch (err) {
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
+      }
+
       const grnNumber = nextDocumentNumber(db.docSequences, tenantId, 'GRN');
       const createdGrn: GoodsReceiptNote = {
         id: `grn-${Date.now()}`,
@@ -911,6 +957,18 @@ export function handlePurchaseMockRoute(
           : body.notes?.trim() || undefined,
         createdAt: nowIso,
       };
+
+      // Update WAC layers before incrementing inventory quantities
+      updateWacOnGrnReceipt(
+        db,
+        tenantId,
+        grnItems.map((i) => ({
+          productId: i.productId,
+          variantId: i.variantId,
+          acceptedQuantity: i.acceptedQuantity,
+          unitCost: i.unitCost,
+        })),
+      );
 
       // Atomically update inventory, movements, batches & PO received quantities
       postGrnReceiptToInventory(db, {
@@ -952,6 +1010,7 @@ export function handlePurchaseMockRoute(
       });
 
       db.grns.unshift(createdGrn);
+      postGrnReceiptJournal(db, tenantId, createdGrn, user.fullName);
       return { matched: true, data: createdGrn };
     }
   }

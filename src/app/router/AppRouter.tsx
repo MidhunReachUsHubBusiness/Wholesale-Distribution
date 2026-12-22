@@ -340,6 +340,72 @@ const DebitNotesPage = React.lazy(() =>
   })),
 );
 
+const FinanceDashboardPage = React.lazy(() =>
+  import('@/features/finance/pages/FinanceDashboardPage').then((m) => ({
+    default: m.FinanceDashboardPage,
+  })),
+);
+const ChartOfAccountsPage = React.lazy(() =>
+  import('@/features/finance/pages/ChartOfAccountsPage').then((m) => ({
+    default: m.ChartOfAccountsPage,
+  })),
+);
+const JournalEntriesPage = React.lazy(() =>
+  import('@/features/finance/pages/JournalEntriesPage').then((m) => ({
+    default: m.JournalEntriesPage,
+  })),
+);
+const JournalDetailPage = React.lazy(() =>
+  import('@/features/finance/pages/JournalDetailPage').then((m) => ({
+    default: m.JournalDetailPage,
+  })),
+);
+const GeneralLedgerPage = React.lazy(() =>
+  import('@/features/finance/pages/GeneralLedgerPage').then((m) => ({
+    default: m.GeneralLedgerPage,
+  })),
+);
+const TrialBalancePage = React.lazy(() =>
+  import('@/features/finance/pages/TrialBalancePage').then((m) => ({
+    default: m.TrialBalancePage,
+  })),
+);
+const FinancialReportsPage = React.lazy(() =>
+  import('@/features/finance/pages/FinancialReportsPage').then((m) => ({
+    default: m.FinancialReportsPage,
+  })),
+);
+const ReceivablesPayablesPage = React.lazy(() =>
+  import('@/features/finance/pages/ReceivablesPayablesPage').then((m) => ({
+    default: m.ReceivablesPayablesPage,
+  })),
+);
+const CashAndBankPage = React.lazy(() =>
+  import('@/features/finance/pages/CashAndBankPage').then((m) => ({
+    default: m.CashAndBankPage,
+  })),
+);
+const ReconciliationPage = React.lazy(() =>
+  import('@/features/finance/pages/ReconciliationPage').then((m) => ({
+    default: m.ReconciliationPage,
+  })),
+);
+const ExpensesPage = React.lazy(() =>
+  import('@/features/finance/pages/ExpensesPage').then((m) => ({
+    default: m.ExpensesPage,
+  })),
+);
+const FiscalPeriodsPage = React.lazy(() =>
+  import('@/features/finance/pages/FiscalPeriodsPage').then((m) => ({
+    default: m.FiscalPeriodsPage,
+  })),
+);
+const GstTaxReportPage = React.lazy(() =>
+  import('@/features/finance/pages/GstTaxReportPage').then((m) => ({
+    default: m.GstTaxReportPage,
+  })),
+);
+
 const PlatformDashboardPage = React.lazy(() =>
   import('@/features/super-admin/pages/PlatformDashboardPage').then((m) => ({
     default: m.PlatformDashboardPage,
@@ -877,6 +943,112 @@ export const AppRouter: React.FC = () => {
                   element={
                     <PermissionGuard anyOf={['returns.view', 'returns.process']}>
                       <DebitNotesPage />
+                    </PermissionGuard>
+                  }
+                />
+
+                {/* Phase 4: Finance & Accounting */}
+                <Route
+                  path="finance"
+                  element={
+                    <PermissionGuard anyOf={['finance.view']}>
+                      <FinanceDashboardPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/accounts"
+                  element={
+                    <PermissionGuard anyOf={['finance.view', 'finance.manage_accounts']}>
+                      <ChartOfAccountsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/journals"
+                  element={
+                    <PermissionGuard anyOf={['finance.view_journals', 'finance.create_journal']}>
+                      <JournalEntriesPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/journals/:journalId"
+                  element={
+                    <PermissionGuard anyOf={['finance.view_journals', 'finance.view', 'finance.view_reports']}>
+                      <JournalDetailPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/ledger"
+                  element={
+                    <PermissionGuard anyOf={['finance.view_journals', 'finance.view_reports']}>
+                      <GeneralLedgerPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/trial-balance"
+                  element={
+                    <PermissionGuard anyOf={['finance.view_reports']}>
+                      <TrialBalancePage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/statements"
+                  element={
+                    <PermissionGuard anyOf={['finance.view_reports']}>
+                      <FinancialReportsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/subledgers"
+                  element={
+                    <PermissionGuard anyOf={['finance.view_subledgers']}>
+                      <ReceivablesPayablesPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/banking"
+                  element={
+                    <PermissionGuard anyOf={['finance.manage_bank_accounts', 'finance.view']}>
+                      <CashAndBankPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/reconciliation"
+                  element={
+                    <PermissionGuard anyOf={['finance.reconcile']}>
+                      <ReconciliationPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/expenses"
+                  element={
+                    <PermissionGuard anyOf={['finance.view_expenses', 'finance.manage_expenses']}>
+                      <ExpensesPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/periods"
+                  element={
+                    <PermissionGuard anyOf={['finance.view_periods', 'finance.manage_periods']}>
+                      <FiscalPeriodsPage />
+                    </PermissionGuard>
+                  }
+                />
+                <Route
+                  path="finance/tax"
+                  element={
+                    <PermissionGuard anyOf={['finance.view_tax_reports']}>
+                      <GstTaxReportPage />
                     </PermissionGuard>
                   }
                 />

@@ -260,34 +260,44 @@ export function handleSalesMockRoute(
       if (!customer) throw makeError(config, 404, 'CUSTOMER_NOT_FOUND', 'Customer not found.');
       const membership = requireTenantMembership(config, user, tenantId!) as { permissions: string[] };
 
-      const order = createSalesOrderFromPayload(
-        db,
-        tenantId!,
-        user.fullName,
-        {
-          customerId: quo.customerId,
-          warehouseId: quo.warehouseId,
-          orderDate: nowIso.slice(0, 10),
-          paymentTerms: customer.financial.paymentTerms,
-          billingAddress: quo.billingAddress,
-          shippingAddress: quo.shippingAddress,
-          pricingMode: quo.pricingMode,
-          orderDiscount: quo.orderDiscount,
-          additionalCharges: quo.additionalCharges,
-          quotationId: quo.id,
-          notes: quo.notes,
-          items: quo.items.map((i) => ({
-            productId: i.productId,
-            variantId: i.variantId,
-            quantity: i.quantity,
-            unitPrice: i.unitPrice,
-            discountPercent: i.discountPercent,
-            gstRate: i.gstRate,
-            hsnCode: i.hsnCode,
-          })),
-        },
-        hasPermission(membership.permissions as never, 'sales.approve_discount'),
-      );
+      let order: SalesOrder;
+      try {
+        order = createSalesOrderFromPayload(
+          db,
+          tenantId!,
+          user.fullName,
+          {
+            customerId: quo.customerId,
+            warehouseId: quo.warehouseId,
+            orderDate: nowIso.slice(0, 10),
+            paymentTerms: customer.financial.paymentTerms,
+            billingAddress: quo.billingAddress,
+            shippingAddress: quo.shippingAddress,
+            pricingMode: quo.pricingMode,
+            orderDiscount: quo.orderDiscount,
+            additionalCharges: quo.additionalCharges,
+            quotationId: quo.id,
+            notes: quo.notes,
+            items: quo.items.map((i) => ({
+              productId: i.productId,
+              variantId: i.variantId,
+              quantity: i.quantity,
+              unitPrice: i.unitPrice,
+              discountPercent: i.discountPercent,
+              gstRate: i.gstRate,
+              hsnCode: i.hsnCode,
+            })),
+          },
+          hasPermission(membership.permissions as never, 'sales.approve_discount'),
+        );
+      } catch (err) {
+        throw makeError(
+          config,
+          400,
+          'SALES_ORDER_VALIDATION_ERROR',
+          err instanceof Error ? err.message : 'Invalid sales order conversion.',
+        );
+      }
       order.quotationNumber = quo.quotationNumber;
       db.salesOrders.unshift(order);
       quo.status = 'converted';
@@ -342,7 +352,17 @@ export function handleSalesMockRoute(
       const membership = requireTenantMembership(config, user, tenantId) as { permissions: string[] };
       const body = parseBody<CreateSalesOrderPayload>(config.data);
       const canApproveDiscount = hasPermission(membership.permissions as never, 'sales.approve_discount');
-      const order = createSalesOrderFromPayload(db, tenantId, user.fullName, body, canApproveDiscount);
+      let order: SalesOrder;
+      try {
+        order = createSalesOrderFromPayload(db, tenantId, user.fullName, body, canApproveDiscount);
+      } catch (err) {
+        throw makeError(
+          config,
+          400,
+          'SALES_ORDER_VALIDATION_ERROR',
+          err instanceof Error ? err.message : 'Invalid sales order payload.',
+        );
+      }
       db.salesOrders.unshift(order);
 
       if (body.confirmImmediately) {

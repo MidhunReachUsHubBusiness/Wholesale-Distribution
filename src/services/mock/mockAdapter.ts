@@ -45,6 +45,8 @@ import {
 import { handlePhase2MockRoute } from './phase2Handlers';
 import { handlePhase3MockRoute } from './phase3Handlers';
 import { buildDefaultUnitsForTenant } from './phase2Seed';
+import { initializeAccountingForTenant } from './phase4Seed';
+import { handleFinanceMockRoute } from './handlers/financeMockHandlers';
 
 function delay(ms = 180): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -440,6 +442,7 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
     db.tenants.push(newTenant);
     db.roles.push(...seededRoles);
     db.units.push(...buildDefaultUnitsForTenant(tenantId, nowIso));
+    initializeAccountingForTenant(db, newTenant, { lockHistorical: false, nowIso });
     db.branches.push(headBranch);
     db.employees.push({
       id: `emp-${Date.now()}`,
@@ -1311,6 +1314,21 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
   });
   if (phase3Result.matched) {
     return phase3Result.data;
+  }
+
+  const phase4Result = handleFinanceMockRoute({
+    config,
+    path,
+    method,
+    query,
+    params,
+    parseBody,
+    makeError: makeAxiosError,
+    requireAuthUser,
+    requireTenantMembership,
+  });
+  if (phase4Result.matched) {
+    return phase4Result.data;
   }
 
   throw makeAxiosError(config, 404, 'MOCK_ENDPOINT_NOT_FOUND', `Unhandled mock route: ${method} ${path}`);

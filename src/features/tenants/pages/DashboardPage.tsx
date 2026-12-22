@@ -5,6 +5,7 @@ import {
   Boxes,
   Building2,
   CheckCircle2,
+  Landmark,
   Mail,
   MapPin,
   Package,
@@ -98,6 +99,13 @@ export const DashboardPage: React.FC = () => {
           path: '/app/fulfilment',
           icon: PackageCheck,
           allowed: can('fulfilment.view'),
+        },
+        {
+          title: 'Finance & Accounting',
+          description: 'Chart of Accounts, double-entry journals, Trial Balance, AR/AP, and GST.',
+          path: '/app/finance',
+          icon: Landmark,
+          allowed: can('finance.view'),
         },
         {
           title: 'Returns & Notes',

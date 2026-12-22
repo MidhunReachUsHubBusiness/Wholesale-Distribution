@@ -160,6 +160,8 @@ export interface PaymentRecord {
   paymentDate: string;
   amount: number;
   paymentMethod: PaymentMethod;
+  paymentAccountId?: string;
+  paymentAccountName?: string;
   notes?: string;
   recordedByName: string;
   createdAt: string;
@@ -169,6 +171,7 @@ export interface RecordPaymentPayload {
   amount: number;
   paymentDate: string;
   paymentMethod: PaymentMethod;
+  paymentAccountId?: string;
   paymentReference?: string;
   notes?: string;
 }
@@ -200,6 +203,7 @@ export interface CreditNote {
   cgstTotal: number;
   sgstTotal: number;
   igstTotal: number;
+  roundOff?: number;
   grandTotal: number;
   status: 'draft' | 'issued' | 'applied';
   issueDate: string;
@@ -224,6 +228,7 @@ export interface DebitNote {
   cgstTotal: number;
   sgstTotal: number;
   igstTotal: number;
+  roundOff?: number;
   grandTotal: number;
   status: 'draft' | 'issued' | 'applied';
   issueDate: string;

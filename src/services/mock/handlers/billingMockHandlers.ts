@@ -7,9 +7,22 @@ import type {
   RecordPaymentPayload,
   SalesInvoice,
 } from '@/features/billing/types/billing';
+import { hasAnyPermission, type PermissionCode } from '@/lib/permissions';
 import { calculateGstDocumentSummary, roundMoney } from '@/utils/gst';
 import { getMockDb } from '../mockDb';
 import type { Phase2HandlerContext } from '../phase2Handlers';
+import {
+  AccountingDomainError,
+  assertPeriodAllowsPosting,
+  fromMinorUnits,
+  postPaymentJournal,
+  postPurchaseBillJournal,
+  postSalesInvoiceJournal,
+  resolvePeriodForDate,
+  reversePostedJournal,
+  syncPartySubledgerBalances,
+  toMinorUnits,
+} from '../phase4PostingEngine';
 import { nextDocumentNumber } from '../referenceNumbers';
 
 function paginateList<T>(items: T[], page = 1, pageSize = 10) {
@@ -66,6 +79,14 @@ export function handleBillingMockRoute(
       const body = parseBody<CreateSalesInvoicePayload>(config.data);
       const so = db.salesOrders.find((o) => o.id === body.salesOrderId && o.tenantId === tenantId);
       if (!so) throw makeError(config, 404, 'ORDER_NOT_FOUND', 'Sales order not found.');
+      if (so.isReplacementOrder) {
+        throw makeError(
+          config,
+          400,
+          'REPLACEMENT_NOT_BILLABLE',
+          'Zero-dollar replacement orders are covered under Warranty/Replacement Expense and cannot be billed as revenue invoices.',
+        );
+      }
       if (['draft', 'pending_approval', 'cancelled'].includes(so.status)) {
         throw makeError(
           config,
@@ -98,11 +119,53 @@ export function handleBillingMockRoute(
         throw makeError(config, 400, 'ZERO_INVOICE_QTY', 'Select at least one un-invoiced item quantity.');
       }
 
+      const nowIso = new Date().toISOString();
+      const targetInvDate = body.invoiceDate || nowIso.slice(0, 10);
+      if (body.issueImmediately) {
+        try {
+          assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId, targetInvDate));
+        } catch (err) {
+          if (err instanceof AccountingDomainError) {
+            throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+          }
+          throw err;
+        }
+      }
+
       const warehouse = db.warehouses.find((w) => w.id === so.warehouseId && w.tenantId === tenantId);
+      const selectedTotalQty = selectedLines.reduce((sum, { qty }) => sum + qty, 0);
+      const priorInvoices = db.salesInvoices.filter(
+        (i) => i.salesOrderId === so.id && i.status !== 'cancelled',
+      );
+      const priorOrderDiscountMinor = priorInvoices.reduce((acc, inv) => {
+        const lineDiscounts = inv.items.reduce((s, li) => s + toMinorUnits(li.discountAmount), 0);
+        return acc + Math.max(0, toMinorUnits(inv.discountTotal) - lineDiscounts);
+      }, 0);
+      const priorChargesMinor = priorInvoices.reduce(
+        (acc, inv) => acc + toMinorUnits(inv.additionalCharges),
+        0,
+      );
+      const remOrderDiscountMinor = Math.max(0, toMinorUnits(so.orderDiscount) - priorOrderDiscountMinor);
+      const remChargesMinor = Math.max(0, toMinorUnits(so.additionalCharges) - priorChargesMinor);
+      const totalUninvoicedBefore = so.items.reduce(
+        (sum, i) => sum + (i.quantity - i.invoicedQuantity),
+        0,
+      );
+      const isFinalOrFull = selectedTotalQty >= totalUninvoicedBefore;
+      const shareRatio = so.totalQuantity > 0 ? Math.min(1, selectedTotalQty / so.totalQuantity) : 1;
+      const appliedOrderDiscount = isFinalOrFull
+        ? fromMinorUnits(remOrderDiscountMinor)
+        : Math.min(fromMinorUnits(remOrderDiscountMinor), roundMoney(so.orderDiscount * shareRatio));
+      const appliedAdditionalCharges = isFinalOrFull
+        ? fromMinorUnits(remChargesMinor)
+        : Math.min(fromMinorUnits(remChargesMinor), roundMoney(so.additionalCharges * shareRatio));
+
       const gstSummary = calculateGstDocumentSummary({
         sourceState: warehouse?.address.state,
         placeOfSupplyState: so.shippingAddress.state || so.billingAddress.state,
         pricingMode: so.pricingMode,
+        orderDiscountAmount: appliedOrderDiscount,
+        additionalCharges: appliedAdditionalCharges,
         lines: selectedLines.map(({ soItem, qty }) => ({
           quantity: qty,
           unitPrice: soItem.unitPrice,
@@ -142,7 +205,6 @@ export function handleBillingMockRoute(
         ? db.dispatches.find((d) => d.id === body.dispatchId && d.salesOrderId === so.id)
         : undefined;
 
-      const nowIso = new Date().toISOString();
       const invNumber = nextDocumentNumber(db.docSequences, tenantId, 'INV');
       const created: SalesInvoice = {
         id: `inv-${Date.now()}`,
@@ -160,11 +222,11 @@ export function handleBillingMockRoute(
         placeOfSupplyState: so.shippingAddress.state || so.billingAddress.state,
         supplyType: gstSummary.supplyType,
         pricingMode: gstSummary.pricingMode,
-        invoiceDate: body.invoiceDate || nowIso.slice(0, 10),
+        invoiceDate: targetInvDate,
         dueDate: body.dueDate || nowIso.slice(0, 10),
         items: invItems,
         subtotal: gstSummary.subtotalGross,
-        discountTotal: gstSummary.itemDiscountTotal,
+        discountTotal: roundMoney(gstSummary.itemDiscountTotal + gstSummary.orderDiscountAmount),
         additionalCharges: gstSummary.additionalCharges,
         taxableValue: gstSummary.taxableValue,
         cgstTotal: gstSummary.cgstTotal,
@@ -200,6 +262,10 @@ export function handleBillingMockRoute(
       so.updatedAt = nowIso;
 
       db.salesInvoices.unshift(created);
+      if (body.issueImmediately) {
+        postSalesInvoiceJournal(db, tenantId, created, user.fullName);
+        syncPartySubledgerBalances(db, tenantId);
+      }
       return { matched: true, data: created };
     }
   }
@@ -235,10 +301,20 @@ export function handleBillingMockRoute(
       if (invoice.status !== 'draft') {
         throw makeError(config, 400, 'INVALID_TRANSITION', 'Only draft invoices can be issued.');
       }
-      invoice.status = 'issued';
-      invoice.issuedAt = nowIso;
-      invoice.updatedAt = nowIso;
-      return { matched: true, data: invoice };
+      try {
+        assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, invoice.invoiceDate));
+        invoice.status = 'issued';
+        invoice.issuedAt = nowIso;
+        invoice.updatedAt = nowIso;
+        postSalesInvoiceJournal(db, tenantId!, invoice, user.fullName);
+        syncPartySubledgerBalances(db, tenantId!);
+        return { matched: true, data: invoice };
+      } catch (err) {
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
+      }
     }
 
     if (action === 'cancel') {
@@ -250,6 +326,26 @@ export function handleBillingMockRoute(
           'CANNOT_CANCEL_PAID_INVOICE',
           'Invoices with recorded payments or credit notes cannot be cancelled.',
         );
+      }
+      const existingGl = db.journalEntries.find(
+        (j) => j.tenantId === tenantId && j.idempotencyKey === `sales_invoice:${invoice.id}` && j.status === 'posted',
+      );
+      if (existingGl) {
+        try {
+          reversePostedJournal(
+            db,
+            tenantId!,
+            existingGl.id,
+            user.fullName,
+            nowIso.slice(0, 10),
+            `Invoice ${invoice.invoiceNumber} cancelled`,
+          );
+        } catch (err) {
+          if (err instanceof AccountingDomainError) {
+            throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+          }
+          throw err;
+        }
       }
       const so = db.salesOrders.find((o) => o.id === invoice.salesOrderId && o.tenantId === tenantId);
       if (so) {
@@ -266,6 +362,7 @@ export function handleBillingMockRoute(
       invoice.status = 'cancelled';
       invoice.outstandingAmount = 0;
       invoice.updatedAt = nowIso;
+      syncPartySubledgerBalances(db, tenantId!);
       return { matched: true, data: invoice };
     }
 
@@ -293,6 +390,16 @@ export function handleBillingMockRoute(
         );
       }
 
+      const payDate = body.paymentDate || nowIso.slice(0, 10);
+      try {
+        assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, payDate));
+      } catch (err) {
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
+      }
+
       const payment = {
         id: `pay-${Date.now()}`,
         tenantId: tenantId!,
@@ -303,13 +410,22 @@ export function handleBillingMockRoute(
         documentNumber: invoice.invoiceNumber,
         partyId: invoice.customerId,
         partyName: invoice.customerName,
-        paymentDate: body.paymentDate || nowIso.slice(0, 10),
+        paymentDate: payDate,
         amount,
         paymentMethod: body.paymentMethod,
+        paymentAccountId: body.paymentAccountId,
         notes: body.notes?.trim() || undefined,
         recordedByName: user.fullName,
         createdAt: nowIso,
       };
+      try {
+        postPaymentJournal(db, tenantId!, payment, user.fullName);
+      } catch (err) {
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
+      }
       db.payments.unshift(payment);
 
       invoice.paidAmount = roundMoney(invoice.paidAmount + amount);
@@ -319,6 +435,7 @@ export function handleBillingMockRoute(
       );
       invoice.status = invoice.outstandingAmount <= 0 ? 'paid' : 'partially_paid';
       invoice.updatedAt = nowIso;
+      syncPartySubledgerBalances(db, tenantId!);
 
       // Sync Sales Order paymentStatus
       const so = db.salesOrders.find((o) => o.id === invoice.salesOrderId && o.tenantId === tenantId);
@@ -453,6 +570,14 @@ export function handleBillingMockRoute(
       });
 
       const nowIso = new Date().toISOString();
+      try {
+        assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId, body.supplierInvoiceDate));
+      } catch (err) {
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
+      }
       const created: PurchaseBill = {
         id: `bill-${Date.now()}`,
         tenantId,
@@ -487,6 +612,8 @@ export function handleBillingMockRoute(
         updatedAt: nowIso,
       };
       db.purchaseBills.unshift(created);
+      postPurchaseBillJournal(db, tenantId, created, user.fullName);
+      syncPartySubledgerBalances(db, tenantId);
       return { matched: true, data: created };
     }
   }
@@ -516,6 +643,16 @@ export function handleBillingMockRoute(
     }
 
     const nowIso = new Date().toISOString();
+    const payDate = body.paymentDate || nowIso.slice(0, 10);
+    try {
+      assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, payDate));
+    } catch (err) {
+      if (err instanceof AccountingDomainError) {
+        throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+      }
+      throw err;
+    }
+
     const payment = {
       id: `pay-${Date.now()}`,
       tenantId: tenantId!,
@@ -526,13 +663,22 @@ export function handleBillingMockRoute(
       documentNumber: bill.billNumber,
       partyId: bill.supplierId,
       partyName: bill.supplierName,
-      paymentDate: body.paymentDate || nowIso.slice(0, 10),
+      paymentDate: payDate,
       amount,
       paymentMethod: body.paymentMethod,
+      paymentAccountId: body.paymentAccountId,
       notes: body.notes?.trim() || undefined,
       recordedByName: user.fullName,
       createdAt: nowIso,
     };
+    try {
+      postPaymentJournal(db, tenantId!, payment, user.fullName);
+    } catch (err) {
+      if (err instanceof AccountingDomainError) {
+        throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+      }
+      throw err;
+    }
     db.payments.unshift(payment);
 
     bill.paidAmount = roundMoney(bill.paidAmount + amount);
@@ -542,6 +688,7 @@ export function handleBillingMockRoute(
     );
     bill.status = bill.outstandingAmount <= 0 ? 'paid' : 'partially_paid';
     bill.updatedAt = nowIso;
+    syncPartySubledgerBalances(db, tenantId!);
 
     return { matched: true, data: { bill, payment } };
   }
@@ -551,8 +698,17 @@ export function handleBillingMockRoute(
   if (paymentsMatch && method === 'GET') {
     const tenantId = paymentsMatch[1]!;
     const user = requireAuthUser(config);
-    requireTenantMembership(config, user, tenantId, 'sales.view');
     const direction = (params.direction as string | undefined) ?? query.get('direction') ?? 'all';
+    const membership = requireTenantMembership(config, user, tenantId) as { permissions: PermissionCode[] };
+    const allowed: PermissionCode[] =
+      direction === 'outbound_supplier'
+        ? ['purchases.view', 'finance.view', 'finance.view_subledgers']
+        : direction === 'inbound_customer'
+          ? ['sales.view', 'finance.view', 'finance.view_subledgers']
+          : ['sales.view', 'purchases.view', 'finance.view', 'finance.view_subledgers'];
+    if (!hasAnyPermission(membership.permissions, allowed)) {
+      throw makeError(config, 403, 'PERMISSION_DENIED', 'Insufficient permission to view payment history.');
+    }
     const docId = (params.documentId as string | undefined) ?? query.get('documentId') ?? '';
     let list = db.payments.filter((p) => p.tenantId === tenantId);
     if (direction && direction !== 'all') list = list.filter((p) => p.direction === direction);

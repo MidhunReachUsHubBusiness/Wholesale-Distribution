@@ -16,6 +16,15 @@ import {
   deductPurchaseReturnFromInventory,
   postSalesReturnToInventory,
 } from '../phase3InventoryOps';
+import {
+  AccountingDomainError,
+  assertPeriodAllowsPosting,
+  postCreditNoteJournal,
+  postPurchaseReturnAccounting,
+  postSalesReturnInventoryJournal,
+  resolvePeriodForDate,
+  syncPartySubledgerBalances,
+} from '../phase4PostingEngine';
 import { nextDocumentNumber } from '../referenceNumbers';
 import { confirmOrderWithReservation, createSalesOrderFromPayload } from './salesMockHandlers';
 
@@ -203,6 +212,15 @@ export function handleReturnsMockRoute(
       }
 
       const body = parseBody<InspectAndProcessSalesReturnPayload>(config.data);
+      try {
+        assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, sr.returnDate || nowIso.slice(0, 10)));
+      } catch (err) {
+        if (err instanceof AccountingDomainError) {
+          throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+        }
+        throw err;
+      }
+
       for (const reqItem of body.items) {
         const srItem = sr.items.find((i) => i.id === reqItem.itemId);
         if (!srItem) throw makeError(config, 404, 'RETURN_ITEM_NOT_FOUND', 'Return item line not found.');
@@ -274,6 +292,7 @@ export function handleReturnsMockRoute(
             cgstTotal: gst.cgstTotal,
             sgstTotal: gst.sgstTotal,
             igstTotal: gst.igstTotal,
+            roundOff: gst.roundOff,
             grandTotal: gst.grandTotal,
             status: 'issued',
             issueDate: nowIso.slice(0, 10),
@@ -299,6 +318,14 @@ export function handleReturnsMockRoute(
           }
         }
       }
+
+      if (hasAnyAccepted) {
+        postSalesReturnInventoryJournal(db, tenantId!, sr, user.fullName);
+      }
+      if (creditNote) {
+        postCreditNoteJournal(db, tenantId!, creditNote, user.fullName);
+      }
+      syncPartySubledgerBalances(db, tenantId!);
 
       return { matched: true, data: { salesReturn: sr, creditNote } };
     }
@@ -538,6 +565,15 @@ export function handleReturnsMockRoute(
           throw makeError(config, 400, 'RETURN_NOT_APPROVED', 'Purchase return must be approved before dispatch.');
         }
 
+        try {
+          assertPeriodAllowsPosting(resolvePeriodForDate(db, tenantId!, prn.returnDate || nowIso.slice(0, 10)));
+        } catch (err) {
+          if (err instanceof AccountingDomainError) {
+            throw makeError(config, err.status, err.code, err.message, err.fieldErrors);
+          }
+          throw err;
+        }
+
         for (const item of prn.items) {
           const res = deductPurchaseReturnFromInventory(db, {
             tenantId: tenantId!,
@@ -592,6 +628,7 @@ export function handleReturnsMockRoute(
           cgstTotal: gst.cgstTotal,
           sgstTotal: gst.sgstTotal,
           igstTotal: gst.igstTotal,
+          roundOff: gst.roundOff,
           grandTotal: gst.grandTotal,
           status: 'issued',
           issueDate: nowIso.slice(0, 10),
@@ -614,6 +651,8 @@ export function handleReturnsMockRoute(
             debitNote.status = 'applied';
           }
         }
+        postPurchaseReturnAccounting(db, tenantId!, prn, debitNote, user.fullName);
+        syncPartySubledgerBalances(db, tenantId!);
       }
 
       prn.status = action === 'complete' ? 'completed' : 'dispatched_to_supplier';

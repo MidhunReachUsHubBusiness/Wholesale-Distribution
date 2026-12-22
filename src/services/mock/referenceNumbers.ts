@@ -18,7 +18,9 @@ export type DocPrefix =
   | 'REP'
   | 'CN'
   | 'DN'
-  | 'MOV';
+  | 'MOV'
+  | 'JE'
+  | 'EXP';
 
 export function nextDocumentNumber(
   sequences: Record<string, number>,

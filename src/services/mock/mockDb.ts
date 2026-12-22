@@ -19,6 +19,11 @@ import {
   createPhase3SeedData,
   type Phase3DatabaseSlice,
 } from './phase3Seed';
+import {
+  createEmptyPhase4Slice,
+  seedInitialAccountingState,
+  type Phase4DatabaseSlice,
+} from './phase4Seed';
 
 export interface MockCredentialRecord {
   userId: string;
@@ -26,7 +31,7 @@ export interface MockCredentialRecord {
   password: string;
 }
 
-export interface MockDatabaseState extends Phase2DatabaseSlice, Phase3DatabaseSlice {
+export interface MockDatabaseState extends Phase2DatabaseSlice, Phase3DatabaseSlice, Phase4DatabaseSlice {
   users: User[];
   credentials: MockCredentialRecord[];
   activeUserId: string | null;
@@ -140,6 +145,18 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'returns.inspect',
         'returns.process',
         'returns.manage_replacements',
+        'finance.view',
+        'finance.view_journals',
+        'finance.create_journal',
+        'finance.post_journal',
+        'finance.view_periods',
+        'finance.view_subledgers',
+        'finance.view_expenses',
+        'finance.manage_expenses',
+        'finance.approve_expenses',
+        'finance.view_reports',
+        'finance.export_reports',
+        'finance.view_tax_reports',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -281,6 +298,23 @@ export function buildDefaultRolesForTenant(tenantId: string, nowIso: string): Ro
         'sales.manage_invoices',
         'sales.record_payments',
         'returns.view',
+        'finance.view',
+        'finance.manage_accounts',
+        'finance.view_journals',
+        'finance.create_journal',
+        'finance.post_journal',
+        'finance.reverse_journal',
+        'finance.view_periods',
+        'finance.manage_periods',
+        'finance.view_subledgers',
+        'finance.manage_bank_accounts',
+        'finance.reconcile',
+        'finance.view_expenses',
+        'finance.manage_expenses',
+        'finance.approve_expenses',
+        'finance.view_reports',
+        'finance.export_reports',
+        'finance.view_tax_reports',
       ],
       employeeCount: 0,
       createdAt: nowIso,
@@ -1023,7 +1057,7 @@ function createInitialState(): MockDatabaseState {
     },
   ];
 
-  return {
+  const state: MockDatabaseState = {
     users,
     credentials,
     activeUserId: typeof window !== 'undefined' ? window.sessionStorage.getItem(SESSION_UID_KEY) : null,
@@ -1045,7 +1079,11 @@ function createInitialState(): MockDatabaseState {
     subscriptionPlans,
     ...createPhase2SeedData(),
     ...createPhase3SeedData(),
+    ...createEmptyPhase4Slice(),
   };
+
+  seedInitialAccountingState(state);
+  return state;
 }
 
 let dbInstance: MockDatabaseState = createInitialState();
