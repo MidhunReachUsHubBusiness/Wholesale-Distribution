@@ -6,14 +6,15 @@ are stored privately in Supabase Storage and accessed via signed URLs.
 """
 
 from django.contrib import admin
-from django.urls import include, path
+from django.conf import settings
+from django.urls import include, path, re_path
 from drf_spectacular.views import (
     SpectacularAPIView,
     SpectacularRedocView,
     SpectacularSwaggerView,
 )
 
-from apps.core.views import HealthCheckView
+from apps.core.views import HealthCheckView, frontend_app, frontend_asset
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -50,3 +51,12 @@ urlpatterns = [
     path('api/v1/', include('apps.automation.urls')),
     path('api/v1/', include('apps.analytics.urls')),
 ]
+
+# Local single-origin mode: Django serves the Vite build at / and handles SPA
+# deep links. API/admin/static routes above retain precedence. In production on
+# Vercel, vercel.json routes the frontend build to its static service instead.
+if settings.DEBUG:
+    urlpatterns += [
+        re_path(r'^assets/(?P<path>.+)$', frontend_asset, name='frontend-asset'),
+        re_path(r'^(?!api/|admin/|static/|assets/).*$' , frontend_app, name='frontend-app'),
+    ]

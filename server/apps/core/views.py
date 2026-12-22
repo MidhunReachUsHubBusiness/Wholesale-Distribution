@@ -2,8 +2,12 @@
 Core API v1 views: runtime health endpoint & tenant-scoped Supabase Storage file endpoints.
 """
 
+from pathlib import Path
+
 import django
 from django.conf import settings
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse
+from django.views.static import serve as serve_static_file
 from django.db import transaction
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema, inline_serializer
@@ -14,6 +18,28 @@ from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+
+FRONTEND_DIST_DIR = Path(settings.BASE_DIR).parent / 'frontend' / 'dist'
+
+
+def frontend_app(request: HttpRequest) -> HttpResponse:
+    """Serve the built Vite SPA for same-origin local development."""
+    index_file = FRONTEND_DIST_DIR / 'index.html'
+    if not index_file.is_file():
+        return HttpResponse(
+            'Frontend build not found. Run `npm run build` from the frontend directory.',
+            status=503,
+            content_type='text/plain; charset=utf-8',
+        )
+    return FileResponse(index_file.open('rb'), content_type='text/html; charset=utf-8')
+
+
+def frontend_asset(request: HttpRequest, path: str) -> HttpResponse:
+    """Serve Vite build assets; Django static serving is for local development only."""
+    if not settings.DEBUG:
+        raise Http404
+    return serve_static_file(request, path, document_root=str(FRONTEND_DIST_DIR / 'assets'))
 
 from shared.exceptions import AppBaseException
 from shared.permissions import HasActiveTenantMembership

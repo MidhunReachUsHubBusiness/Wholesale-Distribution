@@ -67,6 +67,33 @@ export interface NavGroupConfig {
   items: NavItemConfig[];
 }
 
+export function filterNavGroupsForPermissions(
+  groups: readonly NavGroupConfig[],
+  canAny: (codes: readonly PermissionCode[]) => boolean,
+): NavGroupConfig[] {
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items
+        .map((item) => {
+          const visibleChildren = item.children?.filter((child) => {
+            if (!child.requiredPermissions || child.requiredPermissions.length === 0) return true;
+            return canAny(child.requiredPermissions);
+          });
+          return {
+            ...item,
+            children: visibleChildren,
+          };
+        })
+        .filter((item) => {
+          if (item.children && item.children.length === 0) return false;
+          if (!item.requiredPermissions || item.requiredPermissions.length === 0) return true;
+          return canAny(item.requiredPermissions);
+        }),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
 export const WORKSPACE_NAV_GROUPS: NavGroupConfig[] = [
   {
     id: 'overview',

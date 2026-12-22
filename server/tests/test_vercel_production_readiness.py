@@ -241,13 +241,13 @@ class DjangoAdminAndProductionCookieFlowTests(APITestCase):
         self.assertEqual(me_res.json()['user']['email'], self.superuser.email)
 
         # Refresh without CSRF header is blocked when enforce_csrf_checks=True
-        csrf_blocked = client.post('/api/v1/auth/refresh/', data={}, content_type='application/json')
+        csrf_blocked = client.post('/api/v1/auth/token/refresh/', data={}, content_type='application/json')
         self.assertEqual(csrf_blocked.status_code, status.HTTP_403_FORBIDDEN)
 
         # Refresh with CSRF token rotates JWT cookies
         csrf_token = client.cookies['csrftoken'].value
         refresh_res = client.post(
-            '/api/v1/auth/refresh/',
+            '/api/v1/auth/token/refresh/',
             data={},
             content_type='application/json',
             HTTP_X_CSRFTOKEN=csrf_token,
