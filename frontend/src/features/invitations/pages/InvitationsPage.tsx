@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Select } from '@/components/ui/Select';
 import { TableSkeleton } from '@/components/ui/Skeleton';
 import { DataTable, type TableColumn } from '@/components/ui/Table';
+import { env } from '@/config/env';
 import { InviteEmployeeModal } from '@/features/invitations/components/InviteEmployeeModal';
 import {
   createInvitationThunk,
@@ -23,7 +24,12 @@ import {
 import { usePermission } from '@/features/permissions/hooks/usePermission';
 import { fetchRoles } from '@/features/roles/slice/roleSlice';
 import { useTenant } from '@/features/tenants/hooks/useTenant';
-import type { CreateInvitationPayload, Invitation, InvitationStatus } from '@/types/invitation';
+import type {
+  CreateInvitationPayload,
+  Invitation,
+  InvitationDeliveryStatus,
+  InvitationStatus,
+} from '@/types/invitation';
 import { formatDate } from '@/utils/format';
 
 const statusBadgeMap: Record<InvitationStatus, { label: string; variant: BadgeVariant }> = {
@@ -33,6 +39,57 @@ const statusBadgeMap: Record<InvitationStatus, { label: string; variant: BadgeVa
   expired: { label: 'Expired', variant: 'neutral' },
   revoked: { label: 'Revoked', variant: 'danger' },
 };
+
+const deliveryBadgeMap: Record<
+  InvitationDeliveryStatus,
+  { label: string; variant: BadgeVariant }
+> = {
+  sent: { label: 'Email Sent', variant: 'success' },
+  dev_fallback: { label: 'Dev Link Only', variant: 'warning' },
+  failed: { label: 'Delivery Failed', variant: 'danger' },
+  simulated: { label: 'Simulated', variant: 'info' },
+  pending: { label: 'Pending', variant: 'neutral' },
+};
+
+function notifyDeliveryOutcome(inv: Invitation, action: 'create' | 'resend'): void {
+  const delivery = inv.deliveryStatus ?? (env.apiMode === 'mock' ? 'simulated' : 'pending');
+  if (delivery === 'sent') {
+    toast.success(
+      inv.deliveryMessage ??
+        (action === 'create'
+          ? `Invitation email sent to ${inv.inviteeEmail}`
+          : `Invitation expiry extended and emailed to ${inv.inviteeEmail}`),
+    );
+    return;
+  }
+  if (delivery === 'dev_fallback') {
+    toast.warning(
+      inv.deliveryMessage ??
+        'SMTP is not configured in development; email was not sent. Use Copy Invite Link to test onboarding.',
+    );
+    return;
+  }
+  if (delivery === 'failed') {
+    toast.error(
+      inv.deliveryMessage ??
+        (action === 'create'
+          ? 'Invitation created, but email delivery failed. Check SMTP settings and retry.'
+          : 'Could not deliver invitation email. Check SMTP settings and try again.'),
+    );
+    return;
+  }
+  if (delivery === 'simulated') {
+    toast.success(
+      action === 'create'
+        ? `Simulated invitation created (${inv.inviteCode})`
+        : 'Simulated invitation expiry extended and re-dispatched',
+    );
+    return;
+  }
+  toast.info(
+    action === 'create' ? `Invitation saved (${inv.inviteCode})` : 'Invitation updated',
+  );
+}
 
 export const InvitationsPage: React.FC = () => {
   const dispatch = useAppDispatch();
@@ -70,24 +127,80 @@ export const InvitationsPage: React.FC = () => {
     });
   }, [items, search, statusFilter]);
 
+  const bannerConfig = React.useMemo(() => {
+    if (env.apiMode === 'mock') {
+      return {
+        variant: 'info' as const,
+        message:
+          'Simulated mode active: Invitation emails are simulated locally. Copy the simulated invite link or switch to the target mock account to test onboarding.',
+      };
+    }
+
+    const hasDevFallbackLink = items.some(
+      (inv) => inv.status === 'pending' && inv.deliveryStatus === 'dev_fallback' && Boolean(inv.joinLink),
+    );
+    if (hasDevFallbackLink) {
+      return {
+        variant: 'warning' as const,
+        message:
+          'Development fallback mode: Backend SMTP is not configured, so invitation emails were not sent. Copy the one-time dev invite link below to test onboarding.',
+      };
+    }
+
+    const hasFailedDelivery = items.some(
+      (inv) =>
+        (inv.status === 'pending' || inv.status === 'expired') && inv.deliveryStatus === 'failed',
+    );
+    if (hasFailedDelivery) {
+      return {
+        variant: 'danger' as const,
+        message:
+          'One or more invitation emails failed to deliver. Verify backend SMTP settings and use Resend Invitation to retry.',
+      };
+    }
+
+    return {
+      variant: 'info' as const,
+      message:
+        'Invitations are emailed directly to the recipient with a secure single-use join link valid for 7 days.',
+    };
+  }, [items]);
+
   const handleCreateInvitation = async (payload: CreateInvitationPayload) => {
     if (!activeTenantId) return;
     const res = await dispatch(createInvitationThunk({ tenantId: activeTenantId, payload }));
     if (createInvitationThunk.fulfilled.match(res)) {
-      toast.success(`Invitation created (${res.payload.inviteCode})`);
+      notifyDeliveryOutcome(res.payload, 'create');
     } else {
-      toast.error(res.payload?.message ?? 'Failed to send invitation');
+      toast.error(res.payload?.message ?? 'Failed to create invitation');
       throw new Error('Failed');
     }
   };
 
+  const resolveCopyableLink = (inv: Invitation): string | null => {
+    if (inv.joinLink) {
+      if (inv.joinLink.startsWith('/')) {
+        return `${window.location.origin}${inv.joinLink}`;
+      }
+      return inv.joinLink;
+    }
+    if (env.apiMode === 'mock') {
+      return `${window.location.origin}/businesses/join?code=${encodeURIComponent(inv.inviteCode)}`;
+    }
+    return null;
+  };
+
   const handleCopyInviteLink = async (inv: Invitation) => {
-    const link = `${window.location.origin}/businesses/join?code=${encodeURIComponent(inv.inviteCode)}`;
+    const link = resolveCopyableLink(inv);
+    if (!link) {
+      toast.error('Invite link is not available after email dispatch.');
+      return;
+    }
     try {
       await navigator.clipboard.writeText(link);
       toast.success(`Copied invite link (${inv.inviteCode})`);
     } catch {
-      toast.info(`Invite Code: ${inv.inviteCode}`);
+      toast.info(`Invite Link: ${link}`);
     }
   };
 
@@ -108,10 +221,11 @@ export const InvitationsPage: React.FC = () => {
 
   const buildRowActions = (inv: Invitation): DropdownItem[] => {
     const actions: DropdownItem[] = [];
-    if (inv.status === 'pending') {
+    const copyableLink = resolveCopyableLink(inv);
+    if (inv.status === 'pending' && copyableLink) {
       actions.push({
         id: 'copy-link',
-        label: 'Copy Invite Link',
+        label: inv.deliveryStatus === 'dev_fallback' ? 'Copy Dev Invite Link' : 'Copy Invite Link',
         icon: <Copy className="h-3.5 w-3.5" />,
         onClick: () => void handleCopyInviteLink(inv),
       });
@@ -127,7 +241,9 @@ export const InvitationsPage: React.FC = () => {
             resendInvitationThunk({ tenantId: activeTenantId, invitationId: inv.id }),
           );
           if (resendInvitationThunk.fulfilled.match(res)) {
-            toast.success('Invitation expiry extended and re-dispatched');
+            notifyDeliveryOutcome(res.payload, 'resend');
+          } else {
+            toast.error(res.payload?.message ?? 'Unable to resend invitation');
           }
         },
       });
@@ -143,6 +259,24 @@ export const InvitationsPage: React.FC = () => {
       });
     }
     return actions;
+  };
+
+  const renderDeliveryBadge = (row: Invitation) => {
+    const key: InvitationDeliveryStatus =
+      row.deliveryStatus ?? (env.apiMode === 'mock' ? 'simulated' : 'pending');
+    const badge = deliveryBadgeMap[key];
+    return (
+      <div className="space-y-0.5">
+        <Badge variant={badge.variant} dot>
+          {badge.label}
+        </Badge>
+        {key === 'failed' && row.deliveryError && (
+          <p className="max-w-[190px] truncate text-[11px] text-rose-600 dark:text-rose-400" title={row.deliveryError}>
+            {row.deliveryError}
+          </p>
+        )}
+      </div>
+    );
   };
 
   const columns: TableColumn<Invitation>[] = [
@@ -188,6 +322,11 @@ export const InvitationsPage: React.FC = () => {
       },
     },
     {
+      key: 'delivery',
+      header: 'Delivery',
+      cell: (row) => renderDeliveryBadge(row),
+    },
+    {
       key: 'expires',
       header: 'Expires',
       cell: (row) => (
@@ -222,7 +361,7 @@ export const InvitationsPage: React.FC = () => {
     <div className="space-y-5">
       <PageHeader
         title="Team Invitations"
-        description="Invite wholesale staff, assign initial roles, and track pending invitation codes."
+        description="Invite wholesale staff, assign initial roles, and track invitation delivery and status."
         actions={
           can('invitations.create') ? (
             <Button
@@ -235,10 +374,7 @@ export const InvitationsPage: React.FC = () => {
         }
       />
 
-      <AlertBanner
-        variant="info"
-        message="Email delivery is mocked in Phase 1. Share the generated invite code or copy the join link to test onboarding."
-      />
+      <AlertBanner variant={bannerConfig.variant} message={bannerConfig.message} />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <SearchInput
@@ -265,7 +401,7 @@ export const InvitationsPage: React.FC = () => {
       </div>
 
       {loading && items.length === 0 ? (
-        <TableSkeleton rows={4} cols={6} />
+        <TableSkeleton rows={4} cols={7} />
       ) : (
         <DataTable
           data={filtered}
@@ -291,9 +427,14 @@ export const InvitationsPage: React.FC = () => {
                   {statusBadgeMap[row.status].label}
                 </Badge>
               </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-mono text-slate-600 dark:text-zinc-300">{row.inviteCode}</span>
-                {buildRowActions(row).length > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-xs text-slate-600 dark:text-zinc-300">
+                  {row.inviteCode}
+                </span>
+                {renderDeliveryBadge(row)}
+              </div>
+              {buildRowActions(row).length > 0 && (
+                <div className="flex justify-end">
                   <DropdownMenu
                     items={buildRowActions(row)}
                     trigger={
@@ -302,8 +443,8 @@ export const InvitationsPage: React.FC = () => {
                       </Button>
                     }
                   />
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
         />
@@ -322,7 +463,7 @@ export const InvitationsPage: React.FC = () => {
         onConfirm={handleConfirmRevoke}
         loading={revoking}
         title="Cancel invitation?"
-        description={`Revoking the invitation for ${revokingInv?.inviteeName} (${revokingInv?.inviteeEmail}) immediately invalidates invite code ${revokingInv?.inviteCode}.`}
+        description={`Revoking the invitation for ${revokingInv?.inviteeName} (${revokingInv?.inviteeEmail}) immediately invalidates invitation ${revokingInv?.inviteCode}.`}
         confirmLabel="Revoke Invitation"
       />
     </div>

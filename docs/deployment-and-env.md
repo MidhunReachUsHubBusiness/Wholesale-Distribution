@@ -25,6 +25,10 @@ Never commit `.env` files containing credentials. Both `server/.env` and `fronte
   - `EMAIL_VERIFICATION_MAX_RESENDS_PER_HOUR`: maximum verification resends per email per hour (default `5`)
   - `EMAIL_VERIFICATION_MAX_ATTEMPTS`: max OTP attempts before requiring a new code (default `5`)
   - `AUTH_RESEND_VERIFICATION_THROTTLE_RATE`: DRF endpoint IP rate limit (default `20/hour`)
+  - `FRONTEND_BASE_URL`: base URL of the React frontend used to build invitation join links (e.g., `http://localhost:5174` in dev, mandatory in production; never hard-coded)
+  - `INVITATION_EXPIRY_DAYS`: team invitation validity period in days (default `7`)
+  - `INVITATION_RESEND_COOLDOWN_SECONDS`: minimum seconds between resends per invitation (default `30`)
+  - `TENANT_INVITATION_RESEND_THROTTLE_RATE`: DRF rate limit for invitation resend endpoint (default `30/hour`)
 - **JWT & Cookies**: `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `JWT_ACCESS_TOKEN_LIFETIME_MINUTES`, `JWT_REFRESH_TOKEN_LIFETIME_DAYS`, `AUTH_USE_HTTPONLY_COOKIE`
 - **Celery / Redis**: `REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`
 

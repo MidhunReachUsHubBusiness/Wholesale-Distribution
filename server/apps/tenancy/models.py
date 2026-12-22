@@ -9,6 +9,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from apps.accounts.models import hash_secret_token
 from shared.utilities.models import TimeStampedModel
 
 
@@ -171,6 +172,12 @@ class BusinessInvitation(TimeStampedModel):
         EXPIRED = 'expired', 'Expired'
         REVOKED = 'revoked', 'Revoked'
 
+    class DeliveryStatus(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        SENT = 'sent', 'Email Sent'
+        DEV_FALLBACK = 'dev_fallback', 'Dev Mode (Not Sent)'
+        FAILED = 'failed', 'Delivery Failed'
+
     tenant = models.ForeignKey(
         Tenant,
         on_delete=models.CASCADE,
@@ -191,13 +198,24 @@ class BusinessInvitation(TimeStampedModel):
         related_name='sent_business_invitations',
     )
     message = models.TextField(blank=True, default='')
-    invite_code = models.CharField(max_length=64, unique=True, db_index=True)
+    # Stores a non-secret masked preview (e.g. INV-****A9F2); raw token is hashed in `token_hash`.
+    invite_code = models.CharField(max_length=64, default='')
+    token_hash = models.CharField(max_length=64, unique=True, db_index=True)
     status = models.CharField(
         max_length=16,
         choices=Status.choices,
         default=Status.PENDING,
         db_index=True,
     )
+    delivery_status = models.CharField(
+        max_length=20,
+        choices=DeliveryStatus.choices,
+        default=DeliveryStatus.PENDING,
+        db_index=True,
+    )
+    delivery_error = models.CharField(max_length=255, blank=True, default='')
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    delivery_attempts = models.PositiveSmallIntegerField(default=0)
     expires_at = models.DateTimeField()
     accepted_at = models.DateTimeField(null=True, blank=True)
     accepted_by = models.ForeignKey(
@@ -212,11 +230,49 @@ class BusinessInvitation(TimeStampedModel):
         db_table = 'tenancy_business_invitation'
         ordering = ('-created_at',)
 
+    @staticmethod
+    def mask_token(raw_token: str) -> str:
+        clean = str(raw_token or '').strip()
+        suffix = clean[-4:] if len(clean) >= 4 else clean
+        return f'INV-****{suffix}'
+
+    @classmethod
+    def build_token_pair(cls) -> tuple[str, str, str]:
+        raw_token = f'INV-{secrets.token_urlsafe(24)}'
+        return raw_token, hash_secret_token(raw_token), cls.mask_token(raw_token)
+
+    @classmethod
+    def find_by_raw_token(
+        cls,
+        raw_code: str,
+        *,
+        for_update: bool = False,
+    ) -> 'BusinessInvitation | None':
+        clean = str(raw_code or '').strip()
+        if not clean or '****' in clean:
+            return None
+        qs = cls.objects.select_for_update() if for_update else cls.objects
+        qs = qs.select_related('tenant', 'role', 'invited_by')
+        invite = qs.filter(token_hash=hash_secret_token(clean)).first()
+        if invite is None and clean != clean.upper():
+            invite = qs.filter(token_hash=hash_secret_token(clean.upper())).first()
+        return invite
+
     def save(self, *args, **kwargs):
-        if not self.invite_code:
-            self.invite_code = f'INV-{secrets.token_urlsafe(9).upper()}'
+        if not self.token_hash:
+            candidate = str(self.invite_code or '').strip()
+            if candidate and '****' not in candidate:
+                raw_token = candidate
+                self.token_hash = hash_secret_token(raw_token)
+                self.invite_code = self.mask_token(raw_token)
+            else:
+                raw_token, token_hash, masked = self.build_token_pair()
+                self.token_hash = token_hash
+                self.invite_code = masked
+            self._raw_invite_code = raw_token
         if not self.expires_at:
-            self.expires_at = timezone.now() + timezone.timedelta(days=7)
+            expiry_days = int(getattr(settings, 'INVITATION_EXPIRY_DAYS', 7))
+            self.expires_at = timezone.now() + timezone.timedelta(days=expiry_days)
         super().save(*args, **kwargs)
 
     @property

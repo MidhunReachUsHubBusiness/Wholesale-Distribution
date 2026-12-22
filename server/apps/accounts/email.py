@@ -21,6 +21,22 @@ from shared.exceptions import EmailDeliveryError
 logger = logging.getLogger('apps.accounts.email')
 
 _SMTP_BACKEND_PATH = 'django.core.mail.backends.smtp.EmailBackend'
+_CONSOLE_BACKEND_PATH = 'django.core.mail.backends.console.EmailBackend'
+
+
+def is_dev_email_fallback_active() -> bool:
+    """
+    Return True only in local debug mode when email is not wired to a real delivery provider
+    (console backend or SMTP backend without EMAIL_HOST configured).
+    """
+    if not getattr(settings, 'DEBUG', False):
+        return False
+    backend_path = str(getattr(settings, 'EMAIL_BACKEND', '') or '').strip()
+    if backend_path == _CONSOLE_BACKEND_PATH:
+        return True
+    if backend_path == _SMTP_BACKEND_PATH:
+        return not bool(str(getattr(settings, 'EMAIL_HOST', '') or '').strip())
+    return False
 
 
 def _assert_smtp_configured() -> None:

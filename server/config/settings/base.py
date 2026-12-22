@@ -193,6 +193,7 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 25,
     'DEFAULT_THROTTLE_RATES': {
         'auth_resend_verification': config('AUTH_RESEND_VERIFICATION_THROTTLE_RATE', default='20/hour'),
+        'tenant_invitation_resend': config('TENANT_INVITATION_RESEND_THROTTLE_RATE', default='30/hour'),
     },
     'EXCEPTION_HANDLER': 'shared.exceptions.custom_exception_handler',
     'COERCE_DECIMAL_TO_STRING': True,
@@ -365,6 +366,12 @@ EMAIL_VERIFICATION_MAX_RESENDS_PER_HOUR = max(
 EMAIL_VERIFICATION_MAX_ATTEMPTS = max(
     1,
     config('EMAIL_VERIFICATION_MAX_ATTEMPTS', default=5, cast=int),
+)
+FRONTEND_BASE_URL = str(config('FRONTEND_BASE_URL', default='') or '').strip().rstrip('/')
+INVITATION_EXPIRY_DAYS = max(1, config('INVITATION_EXPIRY_DAYS', default=7, cast=int))
+INVITATION_RESEND_COOLDOWN_SECONDS = max(
+    0,
+    config('INVITATION_RESEND_COOLDOWN_SECONDS', default=30, cast=int),
 )
 
 LOGGING = {

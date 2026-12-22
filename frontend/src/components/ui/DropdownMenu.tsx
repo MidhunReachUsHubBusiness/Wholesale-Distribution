@@ -316,6 +316,40 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
     }
   };
 
+  const handleTriggerKeyNavigation = (event: React.KeyboardEvent<HTMLElement>): boolean => {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!open) {
+        pendingFocusRef.current = 'first';
+        setOpen(true);
+      } else {
+        focusItem('first');
+      }
+      return true;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!open) {
+        pendingFocusRef.current = 'last';
+        setOpen(true);
+      } else {
+        focusItem('last');
+      }
+      return true;
+    }
+    if (open && event.key === 'Tab' && !event.shiftKey) {
+      const focusables = getFocusableItems();
+      if (focusables.length > 0) {
+        event.preventDefault();
+        focusItem('first');
+      }
+      return true;
+    }
+    return false;
+  };
+
   const renderTrigger = () => {
     if (React.isValidElement(trigger)) {
       const triggerElement = trigger as React.ReactElement<{
@@ -345,31 +379,9 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
           existingProps.onKeyDown?.(event);
           if (event.defaultPrevented || existingProps.disabled) return;
 
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!open) {
-              pendingFocusRef.current = 'first';
-              setOpen(true);
-            } else {
-              focusItem('first');
-            }
-          } else if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!open) {
-              pendingFocusRef.current = 'last';
-              setOpen(true);
-            } else {
-              focusItem('last');
-            }
-          } else if (open && event.key === 'Tab' && !event.shiftKey) {
-            const focusables = getFocusableItems();
-            if (focusables.length > 0) {
-              event.preventDefault();
-              focusItem('first');
-            }
-          } else if (
+          if (handleTriggerKeyNavigation(event)) return;
+
+          if (
             (event.key === 'Enter' || event.key === ' ') &&
             event.currentTarget.tagName !== 'BUTTON' &&
             event.currentTarget.tagName !== 'A'
@@ -400,25 +412,7 @@ export const DropdownMenu: React.FC<DropdownMenuProps> = ({
           setOpen((prev) => !prev);
         }}
         onKeyDown={(event) => {
-          if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!open) {
-              pendingFocusRef.current = 'first';
-              setOpen(true);
-            } else {
-              focusItem('first');
-            }
-          } else if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!open) {
-              pendingFocusRef.current = 'last';
-              setOpen(true);
-            } else {
-              focusItem('last');
-            }
-          }
+          handleTriggerKeyNavigation(event);
         }}
         className="inline-flex items-center cursor-pointer"
       >

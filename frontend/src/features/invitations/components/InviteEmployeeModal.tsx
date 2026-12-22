@@ -93,7 +93,7 @@ export const InviteEmployeeModal: React.FC<InviteEmployeeModalProps> = ({
       open={open}
       onClose={onClose}
       title="Invite Team Member"
-      description="Generate an authorized invitation code and link for an employee to join this business."
+      description="Send an email invitation with a secure join link for an employee to join this business."
       size="md"
       footer={
         <>

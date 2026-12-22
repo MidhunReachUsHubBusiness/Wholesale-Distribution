@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card';
 import { FormField } from '@/components/ui/FormField';
 import { Input } from '@/components/ui/Input';
+import { env } from '@/config/env';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import { invitationService } from '@/features/invitations/services/invitationService';
 import {
@@ -37,6 +38,7 @@ export const JoinBusinessPage: React.FC = () => {
 
   const initialCode = searchParams.get('code') ?? '';
   const [code, setCode] = React.useState(initialCode);
+  const [activeCode, setActiveCode] = React.useState(initialCode);
   const [lookingUp, setLookingUp] = React.useState(false);
   const [acting, setActing] = React.useState(false);
   const [lookupError, setLookupError] = React.useState<string | null>(null);
@@ -49,6 +51,7 @@ export const JoinBusinessPage: React.FC = () => {
     setLookupError(null);
     try {
       const res = await invitationService.lookupByCode(trimmed);
+      setActiveCode(trimmed);
       setLookupResult(res);
     } catch (err) {
       setLookupResult(null);
@@ -70,10 +73,10 @@ export const JoinBusinessPage: React.FC = () => {
   };
 
   const handleAccept = async () => {
-    if (!lookupResult) return;
+    if (!lookupResult || !activeCode) return;
     setActing(true);
     try {
-      const res = await invitationService.acceptByCode(lookupResult.invitation.inviteCode);
+      const res = await invitationService.acceptByCode(activeCode);
       await dispatch(fetchMemberships());
       if (res.membership) {
         dispatch(switchTenantContext(res.membership.tenantId));
@@ -91,10 +94,10 @@ export const JoinBusinessPage: React.FC = () => {
   };
 
   const handleReject = async () => {
-    if (!lookupResult) return;
+    if (!lookupResult || !activeCode) return;
     setActing(true);
     try {
-      const res = await invitationService.rejectByCode(lookupResult.invitation.inviteCode);
+      const res = await invitationService.rejectByCode(activeCode);
       setLookupResult({
         invitation: res.invitation,
         canAccept: false,
@@ -122,7 +125,7 @@ export const JoinBusinessPage: React.FC = () => {
         }
       />
 
-      {user?.email === 'aarav@apexwholesale.in' && (
+      {env.apiMode === 'mock' && user?.email === 'aarav@apexwholesale.in' && (
         <AlertBanner
           variant="info"
           title="Active Invitation Available in Mock Mode"

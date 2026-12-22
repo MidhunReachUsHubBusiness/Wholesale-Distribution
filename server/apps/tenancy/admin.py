@@ -33,9 +33,18 @@ class BusinessMembershipAdmin(admin.ModelAdmin):
 
 @admin.register(BusinessInvitation)
 class BusinessInvitationAdmin(admin.ModelAdmin):
-    list_display = ('invitee_email', 'tenant', 'role', 'status', 'invite_code', 'expires_at')
-    list_filter = ('status',)
+    list_display = (
+        'invitee_email',
+        'tenant',
+        'role',
+        'status',
+        'delivery_status',
+        'invite_code',
+        'expires_at',
+    )
+    list_filter = ('status', 'delivery_status')
     search_fields = ('invitee_email', 'invite_code', 'tenant__name')
+    readonly_fields = ('token_hash', 'invite_code', 'last_sent_at', 'delivery_attempts', 'created_at', 'updated_at')
 
 
 @admin.register(TenantNotificationPreference)

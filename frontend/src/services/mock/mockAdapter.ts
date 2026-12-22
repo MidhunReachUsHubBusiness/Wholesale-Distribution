@@ -901,6 +901,7 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
       const shortPrefix = tenant.name.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase() || 'BIZ';
       const inviteCode = `INV-${shortPrefix}-${Math.floor(1000 + Math.random() * 9000)}`;
 
+      const nowIso = new Date().toISOString();
       const created: Invitation = {
         id: `inv-${Date.now()}`,
         tenantId,
@@ -917,8 +918,13 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
         message: body.message?.trim() || undefined,
         inviteCode,
         status: 'pending',
+        deliveryStatus: 'simulated',
+        deliveryMessage: 'Simulated in mock mode (no email sent).',
+        lastSentAt: nowIso,
+        deliveryAttempts: 1,
+        joinLink: `/businesses/join?code=${encodeURIComponent(inviteCode)}`,
         expiresAt,
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
       };
 
       db.invitations.unshift(created);
@@ -949,6 +955,11 @@ async function routeMockRequest(config: InternalAxiosRequestConfig): Promise<unk
     if (!inv) throw makeAxiosError(config, 404, 'INVITATION_NOT_FOUND', 'Invitation not found.');
     inv.expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
     inv.status = 'pending';
+    inv.deliveryStatus = 'simulated';
+    inv.deliveryMessage = 'Simulated in mock mode (no email sent).';
+    inv.lastSentAt = new Date().toISOString();
+    inv.deliveryAttempts = (inv.deliveryAttempts ?? 0) + 1;
+    inv.joinLink = `/businesses/join?code=${encodeURIComponent(inv.inviteCode)}`;
     return { ...inv };
   }
 
